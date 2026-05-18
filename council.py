@@ -15,9 +15,11 @@ Usage:
 """
 
 import asyncio
+import html as _html
 import json
 import os
 import random
+import re
 import shutil
 import sys
 from datetime import datetime
@@ -88,6 +90,7 @@ CLI_CONFIGS = {
         "args": lambda cwd: [
             "-p",
             "--output-format", "stream-json",
+            "--verbose",  # required when -p is combined with stream-json
             "--permission-mode", "bypassPermissions",
             "--dangerously-skip-permissions",
             "--add-dir", cwd,
@@ -189,21 +192,29 @@ def assign_clis(available: list[str]) -> list[str]:
     return result
 
 
-def pick_chairman_cli(available: list[str]) -> str:
-    for preferred in ["claude", "gemini", "codex"]:
-        if preferred in available:
-            return preferred
-    return available[0]
+def fallbacks_for(primary: str, available: list[str]) -> list[str]:
+    """Return the remaining available CLIs to try if `primary` fails, preserving a stable order."""
+    order = ["claude", "gemini", "codex"]
+    return [c for c in order if c in available and c != primary]
+
+
+def pick_chairman_cli(available: list[str]) -> tuple[str, list[str]]:
+    """Pick a primary Chairman CLI and a fallback list."""
+    primary = next((c for c in ["claude", "gemini", "codex"] if c in available), available[0])
+    return primary, fallbacks_for(primary, available)
 
 
 # ─── Async CLI Runner ─────────────────────────────────────────────────────────
 
-async def run_cli(cli_name: str, prompt: str, cwd: str, label: str = "") -> str:
+async def run_cli(cli_name: str, prompt: str, cwd: str, label: str = "") -> dict:
+    """Run one CLI invocation and return a structured result.
+
+    Returns dict with keys:
+      cli, ok, text, stderr_tail, exit_code, error
+    `ok` is True only if exit_code == 0 AND parsed text is non-empty.
+    """
     config = CLI_CONFIGS[cli_name]
     env = {**os.environ, **config["env"]}
-
-    if label:
-        print(f"  • {label} [{cli_name}]...", flush=True)
 
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -214,25 +225,120 @@ async def run_cli(cli_name: str, prompt: str, cwd: str, label: str = "") -> str:
             env=env,
             cwd=cwd,
         )
-        stdout, stderr = await proc.communicate(input=prompt.encode())
-        parsed = PARSERS[cli_name](stdout.decode())
-
-        if label:
-            preview = parsed[:60].replace("\n", " ")
-            print(f"  ✓ {label} — {preview}...", flush=True)
-
-        return parsed if parsed else f"[{cli_name} returned empty response]"
+        stdout_bytes, stderr_bytes = await proc.communicate(input=prompt.encode())
+        exit_code = proc.returncode if proc.returncode is not None else -1
+        stderr_text = stderr_bytes.decode(errors="replace").strip()
+        parsed = PARSERS[cli_name](stdout_bytes.decode(errors="replace"))
+        stderr_tail = stderr_text[-400:] if stderr_text else ""
+        ok = exit_code == 0 and bool(parsed)
+        return {
+            "cli": cli_name,
+            "ok": ok,
+            "text": parsed,
+            "stderr_tail": stderr_tail,
+            "exit_code": exit_code,
+            "error": None if ok else ("empty stdout" if exit_code == 0 else f"exit {exit_code}"),
+        }
 
     except Exception as e:
-        msg = f"[Error from {cli_name}: {e}]"
-        if label:
-            print(f"  ✗ {label}: {e}", flush=True)
-        return msg
+        return {
+            "cli": cli_name,
+            "ok": False,
+            "text": "",
+            "stderr_tail": "",
+            "exit_code": -1,
+            "error": f"exception: {e}",
+        }
+
+
+async def run_cli_with_fallback(
+    primary: str,
+    fallbacks: list[str],
+    prompt: str,
+    cwd: str,
+    label: str,
+) -> dict:
+    """Try primary CLI (with one retry), then fall back through fallbacks.
+
+    Returns dict with keys:
+      label, primary, used_cli, status ("success"|"recovered"|"failed"),
+      text, attempts (list of attempt dicts: cli, attempt, ok, error, stderr_tail)
+    """
+    print(f"  • {label} [{primary}]...", flush=True)
+    attempts: list[dict] = []
+    # primary gets 2 tries (defends against transient blips), fallbacks get 1 each
+    plan: list[tuple[str, int]] = [(primary, 2)] + [(c, 1) for c in fallbacks if c != primary]
+
+    for cli, tries in plan:
+        for n in range(tries):
+            r = await run_cli(cli, prompt, cwd, label)
+            attempts.append({
+                "cli": cli,
+                "attempt": n + 1,
+                "ok": r["ok"],
+                "error": r["error"],
+                "stderr_tail": r["stderr_tail"],
+            })
+            if r["ok"]:
+                preview = r["text"][:60].replace("\n", " ")
+                if cli == primary and n == 0:
+                    status = "success"
+                    print(f"  ✓ {label} — {preview}...", flush=True)
+                else:
+                    status = "recovered"
+                    print(f"  ⚠ {label} recovered via {cli} (attempt {len(attempts)}) — {preview}...", flush=True)
+                return {
+                    "label": label,
+                    "primary": primary,
+                    "used_cli": cli,
+                    "status": status,
+                    "text": r["text"],
+                    "attempts": attempts,
+                }
+            err_short = (r["stderr_tail"][:120] + "...") if len(r["stderr_tail"]) > 120 else r["stderr_tail"]
+            print(f"  ✗ {label} [{cli} try {n+1}/{tries}] {r['error']}{(' | ' + err_short) if err_short else ''}", flush=True)
+
+    # all failed
+    err_lines = [f"{a['cli']} (try {a['attempt']}): {a['error']}{(' | ' + a['stderr_tail']) if a['stderr_tail'] else ''}" for a in attempts]
+    text = "[ALL CLIs FAILED]\n" + "\n".join(err_lines)
+    return {
+        "label": label,
+        "primary": primary,
+        "used_cli": None,
+        "status": "failed",
+        "text": text,
+        "attempts": attempts,
+    }
+
+
+# ─── Language Detection ───────────────────────────────────────────────────────
+
+def detect_language(text: str) -> str:
+    """Return 'zh' if the text is meaningfully CJK, else 'en'."""
+    if not text:
+        return "en"
+    cjk = sum(1 for c in text if "一" <= c <= "鿿")
+    return "zh" if cjk / len(text) >= 0.15 else "en"
+
+
+LANGUAGE_DIRECTIVES = {
+    "zh": (
+        "IMPORTANT: Respond entirely in Traditional Chinese (繁體中文). "
+        "Technical terms, code identifiers, and well-known acronyms may stay in their original form. "
+        "Do not mix English prose into your answer."
+    ),
+    "en": "",
+}
+
+
+def language_block(lang: str) -> str:
+    d = LANGUAGE_DIRECTIVES.get(lang, "")
+    return f"\n\n{d}" if d else ""
 
 
 # ─── Prompt Templates ─────────────────────────────────────────────────────────
 
-def build_advisor_prompt(advisor: dict, framed_question: str) -> str:
+def build_advisor_prompt(advisor: dict, framed_question: str, lang: str = "en") -> str:
     return f"""You are {advisor['name']} on an LLM Council.
 
 Your thinking style: {advisor['style']}
@@ -245,10 +351,50 @@ A user has brought this question to the council:
 
 Respond from your perspective. Be direct and specific. Don't hedge or try to be balanced. Lean fully into your assigned angle. The other advisors will cover the angles you're not covering.
 
-Keep your response between 150-300 words. No preamble. Go straight into your analysis."""
+Develop your argument in depth — name concrete mechanisms, numbers, failure modes, or examples rather than abstract claims. Aim for 350-550 words. No preamble. Go straight into your analysis.{language_block(lang)}"""
 
 
-def build_reviewer_prompt(framed_question: str, anon_responses: dict) -> str:
+def build_rebuttal_prompt(
+    advisor: dict,
+    framed_question: str,
+    own_response: str,
+    other_responses: list[dict],
+    peer_reviews: list[str],
+    lang: str = "en",
+) -> str:
+    others_block = "\n\n".join(
+        f"**{r['advisor']}**:\n{r['response']}" for r in other_responses
+    )
+    reviews_block = "\n\n---\n\n".join(peer_reviews)
+    return f"""You are {advisor['name']} on an LLM Council. You and four other advisors gave initial responses to this question:
+
+---
+{framed_question}
+---
+
+YOUR ORIGINAL RESPONSE:
+
+{own_response}
+
+THE OTHER FOUR ADVISORS SAID:
+
+{others_block}
+
+FIVE REVIEWERS THEN AUDITED ALL FIVE RESPONSES (anonymized as A–E). Their reviews:
+
+{reviews_block}
+
+Now write your rebuttal. This is the round where the council actually argues. Do four things, in this order:
+
+1. **Concede** — name the specific criticism(s) you accept. Quote or paraphrase. Update your position accordingly.
+2. **Push back** — name the specific criticism(s) you reject, and give your reasoning. Be willing to disagree with both the other advisors and the reviewers.
+3. **Counter-attack** — pick the other advisor whose argument you find weakest and explain why. Be concrete; do not be polite.
+4. **Sharpen** — given everything you've now seen, what is the single sharpest version of your original stance? One paragraph.
+
+Aim for 250-450 words. Do NOT restate your original answer. This is a second pass — make it visibly different.{language_block(lang)}"""
+
+
+def build_reviewer_prompt(framed_question: str, anon_responses: dict, lang: str = "en") -> str:
     blocks = "\n\n".join(f"**Response {k}:**\n{v}" for k, v in anon_responses.items())
     return f"""You are reviewing the outputs of an LLM Council. Five advisors independently answered this question:
 
@@ -266,15 +412,26 @@ Answer these three questions. Be specific. Reference responses by letter.
 2. Which response has the biggest blind spot? What is it missing?
 3. What did ALL five responses miss that the council should consider?
 
-Keep your review under 200 words. Be direct."""
+Keep your review under 200 words. Be direct.
+
+If any response is missing or marked as failed, simply note that it could not be reviewed and proceed with the remaining responses — do not refuse the entire review.{language_block(lang)}"""
 
 
-def build_chairman_prompt(framed_question: str, advisor_responses: list[dict], peer_reviews: list[str]) -> str:
+def build_chairman_prompt(
+    framed_question: str,
+    advisor_responses: list[dict],
+    peer_reviews: list[str],
+    rebuttals: list[dict],
+    lang: str = "en",
+) -> str:
     advisor_blocks = "\n\n".join(
         f"**{r['advisor']}:**\n{r['response']}" for r in advisor_responses
     )
     review_blocks = "\n\n---\n\n".join(peer_reviews)
-    return f"""You are the Chairman of an LLM Council. Your job is to synthesize the work of 5 advisors and their peer reviews into a final verdict.
+    rebuttal_blocks = "\n\n".join(
+        f"**{r['advisor']} — rebuttal:**\n{r['response']}" for r in rebuttals
+    )
+    return f"""You are the Chairman of an LLM Council. Your job is to synthesize three rounds of debate into a final verdict.
 
 The question brought to the council:
 
@@ -282,83 +439,205 @@ The question brought to the council:
 {framed_question}
 ---
 
-ADVISOR RESPONSES:
+ROUND 1 — ADVISOR RESPONSES:
 
 {advisor_blocks}
 
-PEER REVIEWS:
+ROUND 2 — PEER REVIEWS:
 
 {review_blocks}
+
+ROUND 3 — ADVISOR REBUTTALS (after seeing each other and the reviews):
+
+{rebuttal_blocks}
 
 Produce the council verdict using this exact structure:
 
 ## Where the Council Agrees
-[Points multiple advisors converged on independently. These are high-confidence signals.]
+Points multiple advisors converged on independently — especially anything that **survived the rebuttal round** (no one walked it back). These are the high-confidence signals. Cite which advisors aligned.
 
 ## Where the Council Clashes
-[Genuine disagreements. Present both sides. Explain why reasonable advisors disagree.]
+For each genuine disagreement, do not just list both sides. For each clash:
+  - State the precise **decision point** they disagree on (one sentence).
+  - Show whose argument got **stronger or weaker** after the rebuttal — who conceded what, who held the line.
+  - Name the **single piece of information or constraint** that would tilt the answer.
+
+Identify at least 2 distinct clashes if the material supports it.
 
 ## Blind Spots the Council Caught
-[Things that only emerged through peer review. Things individual advisors missed that others flagged.]
+Things that only emerged through peer review or rebuttal — things individual advisors missed in round 1 and another participant flagged. Cite who caught what.
+
+## Deep Dive: The Biggest Open Question
+Pick the **single most important unresolved tension** from the debate. Spend 2–3 substantive paragraphs:
+  - Why this tension exists (root cause, not symptom).
+  - The strongest steelman of each side — write each as if you believed it.
+  - The specific conditions under which each side wins. What would you need to learn about the user's situation to call it?
 
 ## The Recommendation
-[A clear, direct recommendation. Not "it depends." A real answer with reasoning.]
+A clear, direct recommendation. Not "it depends." A real answer with reasoning, calibrated to what the user most plausibly needs given the question.
 
 ## The One Thing to Do First
-[A single concrete next step. Not a list. One thing.]
+A single concrete next step. Not a list. One thing.
 
-Be direct. Don't hedge."""
+Be direct. Don't hedge. If some advisor responses are missing or failed, synthesize from what's available rather than refusing.{language_block(lang)}"""
 
 
 # ─── HTML Report ──────────────────────────────────────────────────────────────
 
 ADVISOR_COLORS = ["#4f46e5", "#0891b2", "#059669", "#d97706", "#dc2626"]
 
+STATUS_META = {
+    "success":   {"dot": "ok",   "color": "#10b981", "label": "OK"},
+    "recovered": {"dot": "warn", "color": "#f59e0b", "label": "recovered"},
+    "failed":    {"dot": "fail", "color": "#ef4444", "label": "failed"},
+}
+
 
 def md_to_html(text: str) -> str:
-    """Minimal markdown-to-HTML: headers and line breaks."""
-    lines = []
-    for line in text.split("\n"):
-        if line.startswith("## "):
-            lines.append(f"<h3>{line[3:]}</h3>")
-        elif line.startswith("### "):
-            lines.append(f"<h4>{line[4:]}</h4>")
-        elif line.strip() == "":
-            lines.append("<br>")
+    """Markdown → HTML supporting headers, lists, bold, inline code, and paragraphs."""
+    text = _html.escape(text or "")
+    lines = text.split("\n")
+    out: list[str] = []
+    in_list = False
+    in_para = False
+
+    def render_inline(s: str) -> str:
+        s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
+        s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+        return s
+
+    def close_list():
+        nonlocal in_list
+        if in_list:
+            out.append("</ul>")
+            in_list = False
+
+    def close_para():
+        nonlocal in_para
+        if in_para:
+            out.append("</p>")
+            in_para = False
+
+    for raw in lines:
+        line = raw.rstrip()
+        stripped = line.lstrip()
+        if not stripped:
+            close_list()
+            close_para()
+            continue
+        if stripped.startswith("## "):
+            close_list(); close_para()
+            out.append(f"<h3>{render_inline(stripped[3:])}</h3>")
+        elif stripped.startswith("### "):
+            close_list(); close_para()
+            out.append(f"<h4>{render_inline(stripped[4:])}</h4>")
+        elif stripped.startswith("- ") or stripped.startswith("* "):
+            close_para()
+            if not in_list:
+                out.append("<ul>"); in_list = True
+            out.append(f"<li>{render_inline(stripped[2:])}</li>")
         else:
-            lines.append(f"{line}<br>")
-    return "\n".join(lines)
+            close_list()
+            if not in_para:
+                out.append("<p>"); in_para = True
+                out.append(render_inline(stripped))
+            else:
+                out.append(" " + render_inline(stripped))
+    close_list()
+    close_para()
+    return "\n".join(out)
+
+
+def _badge_for(status: str, used_cli: str | None, primary: str) -> str:
+    """Return an HTML badge describing the call outcome."""
+    meta = STATUS_META[status]
+    if status == "success":
+        return f'<span class="badge ok">{primary}</span>'
+    if status == "recovered":
+        return f'<span class="badge warn">{primary} → {used_cli}</span>'
+    return f'<span class="badge fail">✗ {primary} failed</span>'
 
 
 def generate_html_report(
     question: str,
     advisor_responses: list[dict],
-    peer_reviews: list[str],
-    verdict: str,
+    peer_reviews: list[dict],
+    rebuttals: list[dict],
+    verdict_call: dict,
     timestamp: str,
 ) -> str:
+    # Council Pulse — five dots, one per advisor
+    pulse_dots = ""
+    for i, r in enumerate(advisor_responses):
+        meta = STATUS_META[r["status"]]
+        tip = f"{r['advisor']}: {r['status']}" + (f" via {r['used_cli']}" if r["status"] == "recovered" else "")
+        pulse_dots += f'<span class="pulse-dot {meta["dot"]}" title="{_html.escape(tip)}"></span>'
+
+    # Advisor cards
     advisor_cards = ""
     for i, r in enumerate(advisor_responses):
         color = ADVISOR_COLORS[i]
-        safe_response = r["response"].replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
+        body_html = md_to_html(r["response"])
+        badge = _badge_for(r["status"], r["used_cli"], r["primary"])
         advisor_cards += f"""
         <div class="card advisor-card" id="adv-{i}">
           <button class="collapsible" onclick="toggle('adv-{i}')" style="border-left:4px solid {color}">
-            <span class="adv-name" style="color:{color}">{r['advisor']}</span>
-            <span class="badge">{r['cli']}</span>
+            <span class="adv-name" style="color:{color}">{_html.escape(r['advisor'])}</span>
+            {badge}
             <span class="chevron">›</span>
           </button>
           <div class="collapsible-body">
-            <p>{safe_response}</p>
+            {body_html}
           </div>
         </div>"""
 
-    review_items = "".join(
-        f'<div class="review-item"><strong>Review {i+1}</strong><p>{r.replace(chr(10), "<br>")}</p></div>'
-        for i, r in enumerate(peer_reviews)
-    )
+    # Peer reviews
+    review_items = ""
+    for i, r in enumerate(peer_reviews):
+        badge = _badge_for(r["status"], r["used_cli"], r["primary"])
+        body_html = md_to_html(r["response"])
+        review_items += f'<div class="review-item"><div class="review-head"><strong>Review {i+1}</strong>{badge}</div>{body_html}</div>'
 
-    verdict_html = md_to_html(verdict)
+    # Rebuttals
+    rebuttal_cards = ""
+    for i, r in enumerate(rebuttals):
+        color = ADVISOR_COLORS[i]
+        badge = _badge_for(r["status"], r["used_cli"], r["primary"])
+        body_html = md_to_html(r["response"])
+        rebuttal_cards += f"""
+        <div class="card advisor-card" id="reb-{i}">
+          <button class="collapsible" onclick="toggle('reb-{i}')" style="border-left:4px solid {color}">
+            <span class="adv-name" style="color:{color}">{_html.escape(r['advisor'])} <span class="round-tag">rebuttal</span></span>
+            {badge}
+            <span class="chevron">›</span>
+          </button>
+          <div class="collapsible-body">
+            {body_html}
+          </div>
+        </div>"""
+
+    # Verdict
+    verdict_badge = _badge_for(verdict_call["status"], verdict_call["used_cli"], verdict_call["primary"])
+    verdict_html = md_to_html(verdict_call["response"])
+
+    # Reliability ledger
+    rebuttal_calls_view = [{"advisor": f"{r['advisor']} (rebuttal)", **{k: v for k, v in r.items() if k != "advisor"}} for r in rebuttals]
+    all_calls = advisor_responses + peer_reviews + rebuttal_calls_view + [{"advisor": "Chairman", **verdict_call}]
+    success_n = sum(1 for c in all_calls if c["status"] == "success")
+    recovered_n = sum(1 for c in all_calls if c["status"] == "recovered")
+    failed_n = sum(1 for c in all_calls if c["status"] == "failed")
+    total_n = len(all_calls)
+
+    rows = ""
+    for c in all_calls:
+        name = c.get("advisor") or c.get("label", "?")
+        meta = STATUS_META[c["status"]]
+        used = c["used_cli"] or "—"
+        attempts = c.get("attempts", [])
+        attempts_desc = " · ".join(
+            f"{a['cli']}#{a['attempt']}{'✓' if a['ok'] else '✗'}" for a in attempts
+        ) or "—"
+        rows += f'<tr><td>{_html.escape(name)}</td><td>{c["primary"]}</td><td>{used}</td><td><span class="dot {meta["dot"]}"></span>{meta["label"]}</td><td class="mono">{_html.escape(attempts_desc)}</td></tr>'
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -373,32 +652,67 @@ body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgro
 .label{{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:#94a3b8;margin-bottom:6px}}
 .question-box{{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:22px 26px;font-size:17px;font-weight:500;margin-bottom:32px}}
 .verdict-card{{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:28px 32px;margin-bottom:32px}}
-.verdict-card h2{{font-size:18px;font-weight:700;margin-bottom:18px;color:#0f172a}}
+.verdict-head{{display:flex;align-items:center;gap:10px;margin-bottom:14px}}
+.verdict-card h2{{font-size:18px;font-weight:700;color:#0f172a;flex:1}}
 .verdict-card h3{{font-size:14px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#4f46e5;margin:20px 0 6px;padding-top:18px;border-top:1px solid #f1f5f9}}
 .verdict-card h3:first-of-type{{border-top:none;padding-top:0;margin-top:0}}
-.verdict-card p,.verdict-card br{{color:#374151;font-size:15px}}
+.verdict-card h4{{font-size:14px;font-weight:600;color:#334155;margin:14px 0 4px}}
+.verdict-card p{{color:#374151;font-size:15px;margin-bottom:10px}}
+.verdict-card ul{{padding-left:22px;margin:6px 0 14px;color:#374151;font-size:15px}}
+.verdict-card li{{margin-bottom:4px}}
+.verdict-card code{{background:#f1f5f9;padding:1px 6px;border-radius:4px;font-size:13px;font-family:ui-monospace,monospace;color:#0f172a}}
+.pulse{{display:flex;gap:6px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #f1f5f9}}
+.pulse-dot{{width:11px;height:11px;border-radius:50%;display:inline-block}}
+.pulse-dot.ok{{background:#10b981}}
+.pulse-dot.warn{{background:#f59e0b}}
+.pulse-dot.fail{{background:#ef4444}}
 .section-title{{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#94a3b8;margin:28px 0 10px}}
 .card{{margin-bottom:8px}}
 .collapsible{{width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:13px 16px;cursor:pointer;display:flex;align-items:center;gap:10px;text-align:left;font-size:14px;font-weight:600;transition:background .15s}}
 .collapsible:hover{{background:#f8fafc}}
 .adv-name{{flex:1}}
-.badge{{background:#f1f5f9;color:#64748b;font-size:11px;padding:2px 8px;border-radius:100px;font-family:monospace}}
+.badge{{background:#f1f5f9;color:#64748b;font-size:11px;padding:2px 8px;border-radius:100px;font-family:ui-monospace,monospace}}
+.badge.ok{{background:#ecfdf5;color:#047857}}
+.badge.warn{{background:#fffbeb;color:#b45309}}
+.badge.fail{{background:#fef2f2;color:#b91c1c}}
 .chevron{{color:#cbd5e1;font-size:18px;line-height:1;transition:transform .2s}}
 .open .chevron{{transform:rotate(90deg)}}
 .collapsible-body{{display:none;background:#fff;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 8px 8px;padding:18px 20px;margin-top:-8px;font-size:14px;color:#374151}}
+.collapsible-body p{{margin-bottom:10px}}
+.collapsible-body ul{{padding-left:22px;margin:6px 0 12px}}
+.collapsible-body li{{margin-bottom:3px}}
+.collapsible-body code{{background:#f1f5f9;padding:1px 6px;border-radius:4px;font-size:13px;font-family:ui-monospace,monospace}}
+.collapsible-body h3,.collapsible-body h4{{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#475569;margin:14px 0 6px}}
 .review-item{{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:14px 18px;margin-bottom:8px}}
-.review-item strong{{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8;margin-bottom:6px}}
-.review-item p{{font-size:14px;color:#374151}}
+.review-head{{display:flex;align-items:center;gap:10px;margin-bottom:8px}}
+.review-item strong{{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8;flex:1}}
+.review-item p,.review-item li{{font-size:14px;color:#374151}}
+.round-tag{{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;background:#eef2ff;color:#4338ca;padding:2px 7px;border-radius:100px;margin-left:8px;vertical-align:middle}}
+.reliability{{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:20px 24px;margin-top:14px}}
+.rel-stats{{display:flex;gap:16px;margin-bottom:12px;flex-wrap:wrap}}
+.rel-stat{{font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px}}
+.dot{{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:4px}}
+.dot.ok{{background:#10b981}}.dot.warn{{background:#f59e0b}}.dot.fail{{background:#ef4444}}
+table.rel{{width:100%;font-size:12px;border-collapse:collapse}}
+table.rel th{{text-align:left;color:#94a3b8;text-transform:uppercase;letter-spacing:.06em;font-size:11px;padding:6px 8px;border-bottom:1px solid #e2e8f0}}
+table.rel td{{padding:6px 8px;border-bottom:1px solid #f1f5f9;color:#475569}}
+.mono{{font-family:ui-monospace,monospace;font-size:11px;color:#64748b}}
 .footer{{text-align:center;font-size:12px;color:#94a3b8;margin-top:48px;padding-top:20px;border-top:1px solid #e2e8f0}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="label">Council Report &middot; {timestamp}</div>
-  <div class="question-box">{question}</div>
+  <div class="question-box">{_html.escape(question)}</div>
 
   <div class="verdict-card">
-    <h2>Chairman's Verdict</h2>
+    <div class="verdict-head">
+      <h2>Chairman's Verdict</h2>
+      {verdict_badge}
+    </div>
+    <div class="pulse" title="Council Pulse — green = ok, amber = recovered via fallback, red = failed">
+      {pulse_dots}
+    </div>
     {verdict_html}
   </div>
 
@@ -414,6 +728,22 @@ body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgro
     <div class="collapsible-body">
       {review_items}
     </div>
+  </div>
+
+  <div class="section-title">Advisor Rebuttals (Round 3)</div>
+  {rebuttal_cards}
+
+  <div class="section-title">Reliability</div>
+  <div class="reliability">
+    <div class="rel-stats">
+      <div class="rel-stat"><span class="dot ok"></span>{success_n}/{total_n} primary OK</div>
+      <div class="rel-stat"><span class="dot warn"></span>{recovered_n}/{total_n} recovered via fallback</div>
+      <div class="rel-stat"><span class="dot fail"></span>{failed_n}/{total_n} fully failed</div>
+    </div>
+    <table class="rel">
+      <thead><tr><th>Role</th><th>Primary</th><th>Used</th><th>Status</th><th>Attempts</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table>
   </div>
 
   <div class="footer">LLM Council &middot; {timestamp}</div>
@@ -434,23 +764,59 @@ function toggle(id){{
 
 # ─── Transcript ───────────────────────────────────────────────────────────────
 
+def _call_tag(call: dict) -> str:
+    if call["status"] == "success":
+        return f"[{call['primary']} ✓]"
+    if call["status"] == "recovered":
+        return f"[{call['primary']} → {call['used_cli']} ⚠]"
+    return f"[{call['primary']} ✗ failed]"
+
+
 def generate_transcript(
     question: str,
     framed_question: str,
+    language: str,
     advisor_responses: list[dict],
     anon_map: dict,
-    peer_reviews: list[str],
-    verdict: str,
+    peer_reviews: list[dict],
+    rebuttals: list[dict],
+    verdict_call: dict,
     timestamp: str,
 ) -> str:
     advisor_blocks = "\n\n".join(
-        f"### {r['advisor']} [{r['cli']}]\n\n{r['response']}" for r in advisor_responses
+        f"### {r['advisor']} {_call_tag(r)}\n\n{r['response']}" for r in advisor_responses
     )
     anon_reveal = "\n".join(f"- {k} = {v}" for k, v in anon_map.items())
-    review_blocks = "\n\n---\n\n".join(f"**Review {i+1}:**\n\n{r}" for i, r in enumerate(peer_reviews))
+    review_blocks = "\n\n---\n\n".join(
+        f"**Review {i+1} {_call_tag(r)}:**\n\n{r['response']}" for i, r in enumerate(peer_reviews)
+    )
+    rebuttal_blocks = "\n\n".join(
+        f"### {r['advisor']} — rebuttal {_call_tag(r)}\n\n{r['response']}" for r in rebuttals
+    )
+
+    rebuttal_calls_view = [{"advisor": f"{r['advisor']} (rebuttal)", **{k: v for k, v in r.items() if k != "advisor"}} for r in rebuttals]
+    all_calls = advisor_responses + peer_reviews + rebuttal_calls_view + [{"advisor": "Chairman", **verdict_call}]
+    rel_lines = []
+    for c in all_calls:
+        name = c.get("advisor") or c.get("label", "?")
+        attempts = c.get("attempts", [])
+        att_desc = " · ".join(
+            f"{a['cli']}#{a['attempt']}{'✓' if a['ok'] else '✗'}" + (f"({a['error']})" if not a['ok'] and a.get('error') else "")
+            for a in attempts
+        ) or "—"
+        rel_lines.append(f"- **{name}** — primary `{c['primary']}`, used `{c['used_cli'] or '—'}`, status `{c['status']}` | attempts: {att_desc}")
+
+    failures_detail = []
+    for c in all_calls:
+        if c["status"] == "failed":
+            for a in c.get("attempts", []):
+                if a.get("stderr_tail"):
+                    failures_detail.append(f"### {c.get('advisor') or c.get('label')} — {a['cli']} attempt {a['attempt']}\n\n```\n{a['stderr_tail']}\n```")
+
+    failure_section = "\n\n".join(failures_detail) if failures_detail else "_(none)_"
 
     return f"""# Council Transcript
-*{timestamp}*
+*{timestamp} · language: {language}*
 
 ## Question
 
@@ -472,9 +838,21 @@ def generate_transcript(
 
 {review_blocks}
 
-## Chairman's Verdict
+## Advisor Rebuttals (Round 3)
 
-{verdict}
+{rebuttal_blocks}
+
+## Chairman's Verdict {_call_tag(verdict_call)}
+
+{verdict_call['response']}
+
+## Reliability Ledger
+
+{chr(10).join(rel_lines)}
+
+## Failure Details
+
+{failure_section}
 """
 
 
@@ -483,6 +861,7 @@ def generate_transcript(
 async def run_council(question: str) -> None:
     cwd = str(Path.cwd())
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    language = detect_language(question)
 
     print()
     print("╔══════════════════════════╗")
@@ -497,52 +876,148 @@ async def run_council(question: str) -> None:
 
     print(f"CLIs detected : {', '.join(available)}")
     assignments = assign_clis(available)
-    chairman_cli = pick_chairman_cli(available)
+    chairman_primary, chairman_fallbacks = pick_chairman_cli(available)
 
-    print(f"Chairman      : {chairman_cli}")
+    print(f"Chairman      : {chairman_primary} (fallbacks: {', '.join(chairman_fallbacks) or 'none'})")
+    print(f"Language      : {language}")
     for i, adv in enumerate(ADVISORS):
-        print(f"  {adv['name']:<28} → {assignments[i]}")
+        fb = fallbacks_for(assignments[i], available)
+        fb_str = f" (fallbacks: {', '.join(fb)})" if fb else ""
+        print(f"  {adv['name']:<28} → {assignments[i]}{fb_str}")
     print()
     print(f"Question: {question[:80]}{'...' if len(question) > 80 else ''}")
     print()
 
     # ── Step 1: Advisors (parallel) ──
-    print("── [1/3] Advisors (parallel) ───────────────────────────────")
+    print("── [1/4] Advisors (parallel) ───────────────────────────────")
     tasks = [
-        run_cli(assignments[i], build_advisor_prompt(ADVISORS[i], question), cwd, label=ADVISORS[i]["name"])
+        run_cli_with_fallback(
+            assignments[i],
+            fallbacks_for(assignments[i], available),
+            build_advisor_prompt(ADVISORS[i], question, language),
+            cwd,
+            label=ADVISORS[i]["name"],
+        )
         for i in range(5)
     ]
-    advisor_texts = await asyncio.gather(*tasks)
+    advisor_calls = await asyncio.gather(*tasks)
 
     advisor_responses = [
-        {"advisor": ADVISORS[i]["name"], "cli": assignments[i], "response": advisor_texts[i]}
+        {
+            "advisor": ADVISORS[i]["name"],
+            "primary": assignments[i],
+            "used_cli": advisor_calls[i]["used_cli"],
+            "status": advisor_calls[i]["status"],
+            "response": advisor_calls[i]["text"],
+            "attempts": advisor_calls[i]["attempts"],
+        }
         for i in range(5)
     ]
 
     # ── Step 2: Peer review (parallel, anonymized) ──
     print()
-    print("── [2/3] Peer review (parallel) ────────────────────────────")
+    print("── [2/4] Peer review (parallel) ────────────────────────────")
     letters = ["A", "B", "C", "D", "E"]
     order = list(range(5))
     random.shuffle(order)
     anon_map = {letters[pos]: ADVISORS[order[pos]]["name"] for pos in range(5)}
-    anon_responses = {letters[pos]: advisor_texts[order[pos]] for pos in range(5)}
+    anon_responses = {letters[pos]: advisor_responses[order[pos]]["response"] for pos in range(5)}
 
     review_tasks = [
-        run_cli(assignments[i], build_reviewer_prompt(question, anon_responses), cwd, label=f"Reviewer {i+1}")
+        run_cli_with_fallback(
+            assignments[i],
+            fallbacks_for(assignments[i], available),
+            build_reviewer_prompt(question, anon_responses, language),
+            cwd,
+            label=f"Reviewer {i+1}",
+        )
         for i in range(5)
     ]
-    peer_reviews = list(await asyncio.gather(*review_tasks))
+    review_calls = list(await asyncio.gather(*review_tasks))
+    peer_reviews = [
+        {
+            "label": f"Reviewer {i+1}",
+            "primary": assignments[i],
+            "used_cli": review_calls[i]["used_cli"],
+            "status": review_calls[i]["status"],
+            "response": review_calls[i]["text"],
+            "attempts": review_calls[i]["attempts"],
+        }
+        for i in range(5)
+    ]
 
-    # ── Step 3: Chairman ──
+    # ── Step 3: Rebuttals (parallel; each advisor sees others + reviews) ──
     print()
-    print("── [3/3] Chairman synthesis ─────────────────────────────────")
-    verdict = await run_cli(
-        chairman_cli,
-        build_chairman_prompt(question, advisor_responses, peer_reviews),
+    print("── [3/4] Rebuttals (parallel) ──────────────────────────────")
+    rebuttal_tasks = [
+        run_cli_with_fallback(
+            assignments[i],
+            fallbacks_for(assignments[i], available),
+            build_rebuttal_prompt(
+                ADVISORS[i],
+                question,
+                advisor_responses[i]["response"],
+                [advisor_responses[j] for j in range(5) if j != i],
+                [r["response"] for r in peer_reviews],
+                language,
+            ),
+            cwd,
+            label=f"{ADVISORS[i]['name']} (rebuttal)",
+        )
+        for i in range(5)
+    ]
+    rebuttal_calls = list(await asyncio.gather(*rebuttal_tasks))
+    rebuttals = [
+        {
+            "advisor": ADVISORS[i]["name"],
+            "primary": assignments[i],
+            "used_cli": rebuttal_calls[i]["used_cli"],
+            "status": rebuttal_calls[i]["status"],
+            "response": rebuttal_calls[i]["text"],
+            "attempts": rebuttal_calls[i]["attempts"],
+        }
+        for i in range(5)
+    ]
+
+    # ── Step 4: Chairman ──
+    print()
+    print("── [4/4] Chairman synthesis ─────────────────────────────────")
+    verdict_call_raw = await run_cli_with_fallback(
+        chairman_primary,
+        chairman_fallbacks,
+        build_chairman_prompt(
+            question,
+            advisor_responses,
+            [r["response"] for r in peer_reviews],
+            rebuttals,
+            language,
+        ),
         cwd,
-        label=f"Chairman",
+        label="Chairman",
     )
+    verdict_call = {
+        "label": "Chairman",
+        "primary": chairman_primary,
+        "used_cli": verdict_call_raw["used_cli"],
+        "status": verdict_call_raw["status"],
+        "response": verdict_call_raw["text"],
+        "attempts": verdict_call_raw["attempts"],
+    }
+
+    # ── Reliability summary ──
+    all_calls = advisor_responses + peer_reviews + rebuttals + [verdict_call]
+    success_n = sum(1 for c in all_calls if c["status"] == "success")
+    recovered_n = sum(1 for c in all_calls if c["status"] == "recovered")
+    failed_n = sum(1 for c in all_calls if c["status"] == "failed")
+    total_n = len(all_calls)
+
+    print()
+    print("── Reliability ─────────────────────────────────────────────")
+    print(f"  ✓ {success_n}/{total_n} primary CLI calls succeeded")
+    if recovered_n:
+        print(f"  ⚠ {recovered_n}/{total_n} recovered via fallback")
+    if failed_n:
+        print(f"  ✗ {failed_n}/{total_n} fully failed")
 
     # ── Outputs ──
     print()
@@ -551,10 +1026,10 @@ async def run_council(question: str) -> None:
     md_path = Path(cwd) / f"council-transcript-{timestamp}.md"
 
     html_path.write_text(
-        generate_html_report(question, advisor_responses, peer_reviews, verdict, timestamp)
+        generate_html_report(question, advisor_responses, peer_reviews, rebuttals, verdict_call, timestamp)
     )
     md_path.write_text(
-        generate_transcript(question, question, advisor_responses, anon_map, peer_reviews, verdict, timestamp)
+        generate_transcript(question, question, language, advisor_responses, anon_map, peer_reviews, rebuttals, verdict_call, timestamp)
     )
 
     print(f"  ✓ Report     → {html_path.name}")
@@ -566,7 +1041,7 @@ async def run_council(question: str) -> None:
     print("═" * 60)
     print("VERDICT")
     print("═" * 60)
-    print(verdict)
+    print(verdict_call["response"])
     print("═" * 60)
     print()
 
