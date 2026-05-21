@@ -22,7 +22,11 @@ import random
 import re
 import shutil
 import sys
+import threading
+import time
+import urllib.parse
 from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
@@ -30,6 +34,7 @@ from pathlib import Path
 
 ADVISORS = [
     {
+        "id": "contrarian",
         "name": "The Contrarian",
         "style": (
             "Actively looks for what's wrong, what's missing, what will fail. "
@@ -40,6 +45,7 @@ ADVISORS = [
         "preferred_cli": "claude",
     },
     {
+        "id": "first-principles",
         "name": "The First Principles Thinker",
         "style": (
             "Ignores the surface-level question and asks 'what are we actually "
@@ -50,6 +56,7 @@ ADVISORS = [
         "preferred_cli": "gemini",
     },
     {
+        "id": "expansionist",
         "name": "The Expansionist",
         "style": (
             "Looks for upside everyone else is missing. What could be bigger? "
@@ -60,6 +67,7 @@ ADVISORS = [
         "preferred_cli": "codex",
     },
     {
+        "id": "outsider",
         "name": "The Outsider",
         "style": (
             "Has zero context about the user, their field, or their history. "
@@ -70,6 +78,7 @@ ADVISORS = [
         "preferred_cli": "gemini",
     },
     {
+        "id": "executor",
         "name": "The Executor",
         "style": (
             "Only cares about one thing: can this actually be done, and what's "
@@ -334,6 +343,130 @@ LANGUAGE_DIRECTIVES = {
 def language_block(lang: str) -> str:
     d = LANGUAGE_DIRECTIVES.get(lang, "")
     return f"\n\n{d}" if d else ""
+
+
+# ─── Moderator Templates ──────────────────────────────────────────────────────
+
+MODERATOR_LINES = {
+    "zh": {
+        "intro":     "今天的議題：「{question}」。請各位顧問依序發言。",
+        "r1-to-r2":  "謝謝各位的發言。現在請走到別人桌前，看看不同角度。",
+        "r2-to-r3":  "讀完別人意見了？現在進入反駁環節 — 誰要先質疑？",
+        "r3-to-r4":  "夠了，火藥味十足。讓我整理一下大家的觀點。",
+    },
+    "en": {
+        "intro":     'Today\'s question: "{question}". Advisors, please proceed.',
+        "r1-to-r2":  "Thank you, advisors. Now please review each other.",
+        "r2-to-r3":  "Read everyone's argument? Open the floor for rebuttals.",
+        "r3-to-r4":  "Enough fireworks. Let me synthesize.",
+    },
+}
+
+
+def moderator_text(lang: str, phase: str, **fmt) -> str:
+    lines = MODERATOR_LINES.get(lang, MODERATOR_LINES["en"])
+    raw = lines.get(phase, "")
+    return raw.format(**fmt) if fmt else raw
+
+
+# ─── Timeline Recorder ────────────────────────────────────────────────────────
+
+class TimelineRecorder:
+    """記錄 council session 所有事件，符合 chamber/PROTOCOL.md v1.1 schema.
+
+    若帶入 chamber_server，emit() 同時 push event 給 SSE subscribers。"""
+
+    def __init__(self, question: str, language: str, chamber_server: "ChamberServer | None" = None):
+        self.session_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+        self.question = question
+        self.language = language
+        self.start_wall = time.time()
+        self.events: list[dict] = []
+        self.chamber_server = chamber_server
+
+    def emit(self, event_type: str, **params) -> dict:
+        event = {
+            "type": event_type,
+            "wall_clock": time.time(),
+            **params,
+        }
+        self.events.append(event)
+        if self.chamber_server is not None:
+            self.chamber_server.push(event)
+        return event
+
+    def emit_moderate(self, phase: str, **fmt) -> dict:
+        text = moderator_text(self.language, phase, **fmt)
+        return self.emit(
+            "chairman-moderate",
+            phase=phase,
+            text=text,
+            duration_hint_sec=4.0 if phase == "intro" else 2.5,
+        )
+
+    def save(self, path: Path) -> None:
+        data = {
+            "version": "1.1",
+            "meta": {
+                "session_id": self.session_id,
+                "question": self.question,
+                "language": self.language,
+                "started_at": self.start_wall,
+                "ended_at": self.events[-1]["wall_clock"] if self.events else self.start_wall,
+                "event_count": len(self.events),
+            },
+            "events": self.events,
+        }
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+async def run_advisor_call_recorded(
+    recorder: TimelineRecorder,
+    actor_id: str,
+    round_num: int,
+    primary: str,
+    fallbacks: list[str],
+    prompt: str,
+    cwd: str,
+    label: str,
+) -> dict:
+    """執行 advisor CLI call 並 emit advisor-call-start/complete events."""
+    recorder.emit("advisor-call-start", actor=actor_id, round=round_num, primary_cli=primary)
+    t0 = time.time()
+    result = await run_cli_with_fallback(primary, fallbacks, prompt, cwd, label)
+    recorder.emit(
+        "advisor-call-complete",
+        actor=actor_id,
+        round=round_num,
+        duration_sec=time.time() - t0,
+        status=result["status"],
+        used_cli=result["used_cli"],
+        text=result["text"],
+        attempts=result["attempts"],
+    )
+    return result
+
+
+async def run_chairman_call_recorded(
+    recorder: TimelineRecorder,
+    primary: str,
+    fallbacks: list[str],
+    prompt: str,
+    cwd: str,
+) -> dict:
+    """執行 Chairman CLI call 並 emit advisor-call-start + verdict-complete."""
+    recorder.emit("advisor-call-start", actor="chairman", round=4, primary_cli=primary)
+    t0 = time.time()
+    result = await run_cli_with_fallback(primary, fallbacks, prompt, cwd, "Chairman")
+    recorder.emit(
+        "verdict-complete",
+        duration_sec=time.time() - t0,
+        status=result["status"],
+        used_cli=result["used_cli"],
+        text=result["text"],
+        attempts=result["attempts"],
+    )
+    return result
 
 
 # ─── Prompt Templates ─────────────────────────────────────────────────────────
@@ -856,9 +989,388 @@ def generate_transcript(
 """
 
 
+# ─── Chamber Server (M3.B) — local SSE + 靜態檔 serve ─────────────────────────
+
+class SSESubscriber:
+    """單一 SSE 連線 — 把 timeline events 推給 browser。"""
+
+    def __init__(self, wfile):
+        self.wfile = wfile
+        self.alive = True
+        self.lock = threading.Lock()
+
+    def send(self, event_dict: dict) -> None:
+        if not self.alive:
+            return
+        try:
+            data = json.dumps(event_dict, ensure_ascii=False)
+            with self.lock:
+                self.wfile.write(f"data: {data}\n\n".encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.alive = False
+
+
+class ChamberServer:
+    """Local SSE server (port 7878) — serve chamber-final.html + push events."""
+
+    def __init__(self, port: int = 7878):
+        self.port = port
+        self.subscribers: list[SSESubscriber] = []
+        self.lock = threading.Lock()
+        self.server: ThreadingHTTPServer | None = None
+        self.thread: threading.Thread | None = None
+        self.pending_question: str | None = None
+        self.question_event = threading.Event()
+
+    def push(self, event_dict: dict) -> None:
+        with self.lock:
+            for sub in self.subscribers[:]:
+                sub.send(event_dict)
+                if not sub.alive:
+                    self.subscribers.remove(sub)
+
+    def add_subscriber(self, sub: SSESubscriber) -> None:
+        with self.lock:
+            self.subscribers.append(sub)
+
+    def submit_question(self, q: str) -> None:
+        self.pending_question = q
+        self.question_event.set()
+
+    def start(self) -> None:
+        cs = self  # capture
+
+        chamber_dir = Path(__file__).parent / "chamber"
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # silence
+                pass
+
+            def _cors(self):
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+            def do_OPTIONS(self):
+                self.send_response(204)
+                self._cors()
+                self.end_headers()
+
+            def do_GET(self):
+                path = urllib.parse.urlparse(self.path).path
+                if path in ("/", "/index.html"):
+                    self._serve_file("chamber-final.html", "text/html; charset=utf-8")
+                elif path == "/events":
+                    self._serve_sse()
+                elif path.startswith("/") and (path.endswith(".js") or path.endswith(".css")):
+                    name = path[1:]
+                    if "/" in name or ".." in name:
+                        self.send_response(404); self.end_headers(); return
+                    mime = "application/javascript; charset=utf-8" if name.endswith(".js") else "text/css"
+                    self._serve_file(name, mime)
+                else:
+                    self.send_response(404); self.end_headers()
+
+            def do_POST(self):
+                path = urllib.parse.urlparse(self.path).path
+                if path == "/api/start":
+                    length = int(self.headers.get("Content-Length", 0))
+                    body = self.rfile.read(length)
+                    try:
+                        question = json.loads(body).get("question", "").strip()
+                    except Exception:
+                        question = ""
+                    if not question:
+                        self.send_response(400); self._cors(); self.end_headers()
+                        return
+                    cs.submit_question(question)
+                    self.send_response(202)
+                    self._cors()
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(b'{"ok":true}')
+                else:
+                    self.send_response(404); self.end_headers()
+
+            def _serve_file(self, name: str, mime: str):
+                p = chamber_dir / name
+                if not p.exists():
+                    self.send_response(404); self.end_headers(); return
+                content = p.read_bytes()
+                self.send_response(200)
+                self._cors()
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+
+            def _serve_sse(self):
+                self.send_response(200)
+                self._cors()
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
+                self.end_headers()
+                sub = SSESubscriber(self.wfile)
+                cs.add_subscriber(sub)
+                # 保持連線（直到 sub.alive 變 False）
+                while sub.alive and cs.server is not None:
+                    time.sleep(0.5)
+                    # 心跳 (comment line)
+                    try:
+                        with sub.lock:
+                            self.wfile.write(b": ping\n\n")
+                            self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError, OSError):
+                        sub.alive = False
+
+        self.server = ThreadingHTTPServer(("localhost", self.port), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def stop(self) -> None:
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+
+
+# ─── Chamber Report (M3.D) — self-contained pixel office animation ───────────
+
+# Spawn 位置（與 chamber/default-layout.js 對齊）
+ADVISOR_SPAWN = {
+    "contrarian":       {"x":  96, "y": 352},
+    "first-principles": {"x": 192, "y": 352},
+    "expansionist":     {"x": 320, "y": 352},
+    "outsider":         {"x": 448, "y": 352},
+    "executor":         {"x": 576, "y": 352},
+}
+CHAIRMAN_SPAWN = {"x": 352, "y": 192}
+VERDICT_RING = [
+    {"x": 200, "y": 232}, {"x": 264, "y": 232}, {"x": 384, "y": 248},
+    {"x": 448, "y": 232}, {"x": 512, "y": 232},
+]
+
+# 動畫節奏（秒，與 chamber/PROTOCOL.md v1.1 Layer 2 對齊）
+ANIM_INTRO    = 4.0
+ANIM_R1       = 5.5
+ANIM_MODERATE = 4.0
+ANIM_R2       = 6.5
+ANIM_R3       = 6.5
+ANIM_R4       = 10.5
+
+PEER_TARGET     = [1, 2, 3, 4, 0]
+REBUTTAL_TARGET = [2, 3, 4, 0, 1]
+
+
+def build_chamber_timeline_layer2(recorder: TimelineRecorder) -> dict:
+    """從 recorder.events (Layer 1 LLM events) 推導 Layer 2 animation timeline。
+
+    Layer 2 schema 與 chamber/default-timeline.js 相同，可直接餵給 chamber-c3 動畫引擎。
+    """
+    advisor_ids = list(ADVISOR_SPAWN.keys())
+
+    by_round_actor: dict[tuple, dict] = {}
+    moderates: dict[str, dict] = {}
+    verdict_event: dict | None = None
+    session_start: dict | None = None
+    for e in recorder.events:
+        t = e["type"]
+        if t == "advisor-call-complete":
+            by_round_actor[(e["round"], e["actor"])] = e
+        elif t == "chairman-moderate":
+            moderates[e["phase"]] = e
+        elif t == "verdict-complete":
+            verdict_event = e
+        elif t == "session-start":
+            session_start = e
+
+    # Actors
+    advisors_meta = session_start["advisors"] if session_start else []
+    actors = [
+        {"id": a["id"], "type": "advisor", "name": a["name"], "spawn": ADVISOR_SPAWN[a["id"]]}
+        for a in advisors_meta
+    ]
+    actors.append({"id": "chairman", "type": "chairman", "name": "Chairman", "spawn": CHAIRMAN_SPAWN})
+
+    events: list[dict] = []
+    t = 0.0
+
+    def trim(text: str | None, n: int) -> str:
+        if not text:
+            return ""
+        return (text[:n] + "...") if len(text) > n else text
+
+    # 動態 speak dur：14 字/秒打字 + 2 秒讀完緩衝，最少 5 秒
+    def compute_speak_dur(text: str | None) -> float:
+        if not text:
+            return 4.0
+        TYPE_SPEED = 14
+        TYPE_RATIO = 0.85
+        READ_BUFFER = 2.0
+        return max(5.0, len(text) / TYPE_SPEED / TYPE_RATIO + READ_BUFFER)
+
+    def push_moderate(phase: str):
+        nonlocal t
+        if phase not in moderates:
+            return
+        text = moderates[phase]["text"]
+        speak_dur = max(3.0, compute_speak_dur(text) * 0.7)
+        events.append({"actor": "chairman", "t": t,                       "dur": 1.0,       "type": "walk",  "params": {"tx": 352, "ty": 280}})
+        events.append({"actor": "chairman", "t": t + 1.0,                 "dur": speak_dur, "type": "speak", "params": {"text": text}})
+        events.append({"actor": "chairman", "t": t + 1.0 + speak_dur,     "dur": 1.0,       "type": "walk",  "params": {"tx": 352, "ty": 192}})
+        t += 1.0 + speak_dur + 1.0 + 0.5
+
+    # === Intro ===
+    if "intro" in moderates:
+        intro_text = moderates["intro"]["text"]
+        intro_dur = compute_speak_dur(intro_text)
+        events.append({"actor": "chairman", "t": 0.5, "dur": intro_dur, "type": "speak-big",
+                       "params": {"text": intro_text}})
+        t = 0.5 + intro_dur + 1.0
+
+    # === R1 sequential ─── 5 個 advisor 依序講完 ===
+    r1_start = t
+    for aid in advisor_ids:
+        ev = by_round_actor.get((1, aid))
+        if not ev:
+            continue
+        if ev["status"] == "failed":
+            events.append({"actor": aid, "t": t + 0.3, "dur": 4.0, "type": "fail",
+                           "params": {"text": "[CLI 失敗]"}})
+            t += 5
+        else:
+            speak_text = trim(ev.get("text"), 200)
+            speak_dur = compute_speak_dur(speak_text)
+            events.append({
+                "actor": aid, "t": t + 0.3, "dur": speak_dur, "type": "speak",
+                "params": {
+                    "text": speak_text,
+                    "recovered": ev["status"] == "recovered",
+                },
+            })
+            t += 0.3 + speak_dur + 0.7
+    t += 1.0
+    r1_end = t
+
+    push_moderate("r1-to-r2")
+
+    # === R2: peer review — 5 人並行圍到 Chairman 桌讀 ===
+    r2_start = t
+    for i, aid in enumerate(advisor_ids):
+        ev = by_round_actor.get((2, aid))
+        if not ev or ev["status"] == "failed":
+            continue
+        target = VERDICT_RING[i]
+        own_spawn = ADVISOR_SPAWN[aid]
+        events.append({"actor": aid, "t": t,       "dur": 1.5, "type": "walk",
+                       "params": {"tx": target["x"], "ty": target["y"]}})
+        events.append({"actor": aid, "t": t + 1.5, "dur": 3.0, "type": "read", "params": {}})
+        events.append({"actor": aid, "t": t + 4.5, "dur": 1.5, "type": "walk",
+                       "params": {"tx": own_spawn["x"], "ty": own_spawn["y"]}})
+    t += 6.5
+    r2_end = t
+
+    push_moderate("r2-to-r3")
+
+    # === R3 sequential ─── 一次一個 advisor 走到 target 指人 + 罵 ===
+    r3_start = t
+    for i, aid in enumerate(advisor_ids):
+        ev = by_round_actor.get((3, aid))
+        if not ev or ev["status"] == "failed":
+            continue
+        target_aid = advisor_ids[REBUTTAL_TARGET[i]]
+        target_spawn = ADVISOR_SPAWN[target_aid]
+        own_spawn = ADVISOR_SPAWN[aid]
+        side = -1 if target_spawn["x"] > own_spawn["x"] else 1
+        point_text = trim(ev.get("text"), 150)
+        speak_dur = compute_speak_dur(point_text)
+        events.append({"actor": aid, "t": t,                          "dur": 1.5,       "type": "walk",
+                       "params": {"tx": target_spawn["x"] + side * 56, "ty": target_spawn["y"]}})
+        events.append({"actor": aid, "t": t + 1.5,                    "dur": speak_dur, "type": "point",
+                       "params": {"toActor": target_aid, "text": point_text}})
+        events.append({"actor": aid, "t": t + 1.5 + speak_dur,        "dur": 1.5,       "type": "walk",
+                       "params": {"tx": own_spawn["x"], "ty": own_spawn["y"]}})
+        t += 1.5 + speak_dur + 1.5 + 0.5
+    t += 1.0
+    r3_end = t
+
+    push_moderate("r3-to-r4")
+
+    # === R4: verdict（chairman speak-big 完整宣判） ===
+    r4_start = t
+    for i, aid in enumerate(advisor_ids):
+        events.append({"actor": aid, "t": t, "dur": 2.0, "type": "walk",
+                       "params": {"tx": VERDICT_RING[i]["x"], "ty": VERDICT_RING[i]["y"]}})
+
+    if verdict_event:
+        verdict_text = trim(verdict_event.get("text"), 350)
+        verdict_dur = compute_speak_dur(verdict_text) + 2.0   # verdict 多 2 秒讀完
+        events.append({"actor": "chairman", "t": t + 2.5, "dur": verdict_dur, "type": "speak-big",
+                       "params": {"text": verdict_text}})
+        for aid in advisor_ids:
+            events.append({"actor": aid, "t": t + 2.5, "dur": verdict_dur, "type": "listen", "params": {}})
+        t += 2.5 + verdict_dur + 1.0
+    else:
+        t += 2.5
+
+    return {
+        "version": 1,
+        "meta": {
+            "session_id": recorder.session_id,
+            "question": recorder.question,
+            "language": recorder.language,
+            "source": "council.py M3.D",
+        },
+        "duration": round(t, 1),
+        "rounds": [
+            {"id": "r1", "name": "R1 · Advisors",    "start": round(r1_start, 1), "end": round(r1_end, 1), "color": "#4f46e5"},
+            {"id": "r2", "name": "R2 · Peer Review", "start": round(r2_start, 1), "end": round(r2_end, 1), "color": "#0891b2"},
+            {"id": "r3", "name": "R3 · Rebuttal",    "start": round(r3_start, 1), "end": round(r3_end, 1), "color": "#dc2626"},
+            {"id": "r4", "name": "R4 · Verdict",     "start": round(r4_start, 1), "end": round(t,        1), "color": "#d4a017"},
+        ],
+        "actors": actors,
+        "events": events,
+    }
+
+
+def generate_chamber_report(layer2_timeline: dict, timestamp: str) -> str:
+    """讀 chamber-c3.html template、替換 script src 為 inline，產出 self-contained HTML。"""
+    chamber_dir = Path(__file__).parent / "chamber"
+    template_path = chamber_dir / "chamber-c3.html"
+    chars_path = chamber_dir / "characters.js"
+
+    if not template_path.exists() or not chars_path.exists():
+        return ""
+
+    template = template_path.read_text()
+    characters_js = chars_path.read_text()
+    timeline_json = json.dumps(layer2_timeline, ensure_ascii=False, indent=2)
+
+    inline_chars    = f"<script>\n{characters_js}\n</script>"
+    inline_timeline = f"<script>\nconst TIMELINE_DEFAULT = {timeline_json};\n</script>"
+
+    html = template
+    html = html.replace('<script src="characters.js"></script>',       inline_chars)
+    html = html.replace('<script src="default-timeline.js"></script>', inline_timeline)
+
+    html = html.replace('Council Office — C3 4-Round 動畫', f'Council Report — {timestamp}')
+    html = html.replace('M1 · Checkpoint 3', 'Council Report')
+    html = html.replace(
+        'Mock timeline · 接 council.py 後會由實際 LLM 事件驅動',
+        f'Real LLM session · {timestamp}',
+    )
+    return html
+
+
 # ─── Main Council Session ─────────────────────────────────────────────────────
 
-async def run_council(question: str) -> None:
+async def run_council(
+    question: str,
+    timeline_out: str | None = None,
+    chamber_server: "ChamberServer | None" = None,
+) -> None:
     cwd = str(Path.cwd())
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     language = detect_language(question)
@@ -888,19 +1400,40 @@ async def run_council(question: str) -> None:
     print(f"Question: {question[:80]}{'...' if len(question) > 80 else ''}")
     print()
 
+    # ── Timeline recorder（M3.A: 記錄所有事件到 timeline.json）──
+    recorder = TimelineRecorder(question, language, chamber_server=chamber_server)
+    recorder.emit(
+        "session-start",
+        session_id=recorder.session_id,
+        question=question,
+        language=language,
+        advisors=[
+            {"id": ADVISORS[i]["id"], "name": ADVISORS[i]["name"], "primary_cli": assignments[i]}
+            for i in range(5)
+        ],
+        chairman={"primary_cli": chairman_primary},
+    )
+    recorder.emit_moderate("intro", question=question)
+
     # ── Step 1: Advisors (parallel) ──
     print("── [1/4] Advisors (parallel) ───────────────────────────────")
+    recorder.emit("round-start", round=1, name="Advisors")
     tasks = [
-        run_cli_with_fallback(
+        run_advisor_call_recorded(
+            recorder,
+            ADVISORS[i]["id"],
+            1,
             assignments[i],
             fallbacks_for(assignments[i], available),
             build_advisor_prompt(ADVISORS[i], question, language),
             cwd,
-            label=ADVISORS[i]["name"],
+            ADVISORS[i]["name"],
         )
         for i in range(5)
     ]
     advisor_calls = await asyncio.gather(*tasks)
+    recorder.emit("round-end", round=1)
+    recorder.emit_moderate("r1-to-r2")
 
     advisor_responses = [
         {
@@ -923,17 +1456,23 @@ async def run_council(question: str) -> None:
     anon_map = {letters[pos]: ADVISORS[order[pos]]["name"] for pos in range(5)}
     anon_responses = {letters[pos]: advisor_responses[order[pos]]["response"] for pos in range(5)}
 
+    recorder.emit("round-start", round=2, name="Peer Review")
     review_tasks = [
-        run_cli_with_fallback(
+        run_advisor_call_recorded(
+            recorder,
+            ADVISORS[i]["id"],
+            2,
             assignments[i],
             fallbacks_for(assignments[i], available),
             build_reviewer_prompt(question, anon_responses, language),
             cwd,
-            label=f"Reviewer {i+1}",
+            f"Reviewer {i+1}",
         )
         for i in range(5)
     ]
     review_calls = list(await asyncio.gather(*review_tasks))
+    recorder.emit("round-end", round=2)
+    recorder.emit_moderate("r2-to-r3")
     peer_reviews = [
         {
             "label": f"Reviewer {i+1}",
@@ -949,8 +1488,12 @@ async def run_council(question: str) -> None:
     # ── Step 3: Rebuttals (parallel; each advisor sees others + reviews) ──
     print()
     print("── [3/4] Rebuttals (parallel) ──────────────────────────────")
+    recorder.emit("round-start", round=3, name="Rebuttals")
     rebuttal_tasks = [
-        run_cli_with_fallback(
+        run_advisor_call_recorded(
+            recorder,
+            ADVISORS[i]["id"],
+            3,
             assignments[i],
             fallbacks_for(assignments[i], available),
             build_rebuttal_prompt(
@@ -962,11 +1505,13 @@ async def run_council(question: str) -> None:
                 language,
             ),
             cwd,
-            label=f"{ADVISORS[i]['name']} (rebuttal)",
+            f"{ADVISORS[i]['name']} (rebuttal)",
         )
         for i in range(5)
     ]
     rebuttal_calls = list(await asyncio.gather(*rebuttal_tasks))
+    recorder.emit("round-end", round=3)
+    recorder.emit_moderate("r3-to-r4")
     rebuttals = [
         {
             "advisor": ADVISORS[i]["name"],
@@ -982,7 +1527,9 @@ async def run_council(question: str) -> None:
     # ── Step 4: Chairman ──
     print()
     print("── [4/4] Chairman synthesis ─────────────────────────────────")
-    verdict_call_raw = await run_cli_with_fallback(
+    recorder.emit("round-start", round=4, name="Chairman Verdict")
+    verdict_call_raw = await run_chairman_call_recorded(
+        recorder,
         chairman_primary,
         chairman_fallbacks,
         build_chairman_prompt(
@@ -993,8 +1540,8 @@ async def run_council(question: str) -> None:
             language,
         ),
         cwd,
-        label="Chairman",
     )
+    recorder.emit("round-end", round=4)
     verdict_call = {
         "label": "Chairman",
         "primary": chairman_primary,
@@ -1024,6 +1571,7 @@ async def run_council(question: str) -> None:
     print("── Saving outputs ───────────────────────────────────────────")
     html_path = Path(cwd) / f"council-report-{timestamp}.html"
     md_path = Path(cwd) / f"council-transcript-{timestamp}.md"
+    timeline_path = Path(timeline_out) if timeline_out else (Path(cwd) / f"council-timeline-{timestamp}.json")
 
     html_path.write_text(
         generate_html_report(question, advisor_responses, peer_reviews, rebuttals, verdict_call, timestamp)
@@ -1032,10 +1580,42 @@ async def run_council(question: str) -> None:
         generate_transcript(question, question, language, advisor_responses, anon_map, peer_reviews, rebuttals, verdict_call, timestamp)
     )
 
+    # ── Timeline JSON (M3.A) ──
+    recorder.emit(
+        "session-end",
+        session_id=recorder.session_id,
+        total_duration_sec=time.time() - recorder.start_wall,
+        stats={
+            "total_calls": total_n,
+            "success": success_n,
+            "recovered": recovered_n,
+            "failed": failed_n,
+        },
+        report_path=str(html_path),
+        transcript_path=str(md_path),
+    )
+    recorder.save(timeline_path)
+
+    # ── Chamber Report (M3.D): self-contained 動畫重播 HTML ──
+    chamber_path = Path(cwd) / f"council-chamber-{timestamp}.html"
+    try:
+        layer2 = build_chamber_timeline_layer2(recorder)
+        chamber_html = generate_chamber_report(layer2, timestamp)
+        if chamber_html:
+            chamber_path.write_text(chamber_html)
+    except Exception as e:
+        chamber_html = ""
+        print(f"  ⚠ Chamber report 失敗: {e}")
+
     print(f"  ✓ Report     → {html_path.name}")
     print(f"  ✓ Transcript → {md_path.name}")
+    print(f"  ✓ Timeline   → {timeline_path.name}")
+    if chamber_html:
+        print(f"  ✓ Chamber    → {chamber_path.name}  (pixel 動畫重播)")
 
-    os.system(f"open '{html_path}'")
+    # 預設開 chamber report，沒有 chamber 則開純文字 report
+    open_path = chamber_path if chamber_html else html_path
+    os.system(f"open '{open_path}'")
 
     print()
     print("═" * 60)
@@ -1059,6 +1639,93 @@ def main() -> None:
             print(f"  {mark} {cli}")
         return
 
+    # 解析 --timeline-out PATH
+    timeline_out = None
+    if "--timeline-out" in args:
+        idx = args.index("--timeline-out")
+        if idx + 1 >= len(args):
+            print("Error: --timeline-out requires a path argument")
+            sys.exit(1)
+        timeline_out = args[idx + 1]
+        args = args[:idx] + args[idx + 2 :]
+
+    # 解析 --chamber-port PORT
+    chamber_port = 7878
+    if "--chamber-port" in args:
+        idx = args.index("--chamber-port")
+        if idx + 1 >= len(args):
+            print("Error: --chamber-port requires a number")
+            sys.exit(1)
+        try:
+            chamber_port = int(args[idx + 1])
+        except ValueError:
+            print(f"Error: invalid port {args[idx + 1]}")
+            sys.exit(1)
+        args = args[:idx] + args[idx + 2 :]
+
+    # 解析 --chamber / --chamber-only flags
+    chamber_mode = False
+    chamber_only = False
+    if "--chamber-only" in args:
+        chamber_only = True
+        chamber_mode = True
+        args = [a for a in args if a != "--chamber-only"]
+    if "--chamber" in args:
+        chamber_mode = True
+        args = [a for a in args if a != "--chamber"]
+
+    # === Chamber 模式 ===
+    if chamber_mode:
+        server = ChamberServer(port=chamber_port)
+        try:
+            server.start()
+        except OSError as e:
+            print(f"✗ 無法開啟 chamber server on port {chamber_port}: {e}")
+            sys.exit(1)
+        url = f"http://localhost:{chamber_port}"
+        print(f"Chamber server: {url}")
+        # 自動開瀏覽器
+        try:
+            os.system(f"open '{url}'")
+        except Exception:
+            pass
+
+        # 取得議題
+        if chamber_only:
+            # 等 browser 提交議題
+            print("Waiting for question from browser...")
+            try:
+                server.question_event.wait()
+            except KeyboardInterrupt:
+                server.stop()
+                sys.exit(0)
+            question = server.pending_question or ""
+        else:
+            # 從 CLI / stdin 取
+            if args:
+                question = " ".join(args)
+            elif not sys.stdin.isatty():
+                question = sys.stdin.read().strip()
+            else:
+                print("Usage: council --chamber \"your question\"")
+                server.stop()
+                sys.exit(1)
+
+        if not question:
+            print("Error: empty question")
+            server.stop()
+            sys.exit(1)
+
+        try:
+            asyncio.run(run_council(question, timeline_out=timeline_out, chamber_server=server))
+        finally:
+            # 多留 5 秒讓 browser 把最後 events 處理完
+            print("\nChamber server will close in 5s...")
+            time.sleep(5)
+            server.stop()
+        return
+
+    # === 既有非 chamber 模式 ===
     if args:
         question = " ".join(args)
     elif not sys.stdin.isatty():
@@ -1068,13 +1735,17 @@ def main() -> None:
         print('  council "your question here"')
         print('  echo "your question" | council')
         print("  council --list-clis")
+        print("  council --timeline-out path.json \"...\"")
+        print("  council --chamber \"...\"           (Live SSE + 瀏覽器看戲)")
+        print("  council --chamber-only             (等 browser 提交議題)")
+        print("  council --chamber-port 7878 ...    (自訂 SSE port)")
         sys.exit(1)
 
     if not question:
         print("Error: empty question")
         sys.exit(1)
 
-    asyncio.run(run_council(question))
+    asyncio.run(run_council(question, timeline_out=timeline_out))
 
 
 if __name__ == "__main__":

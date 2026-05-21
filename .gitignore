@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Council session outputs（每次跑 council 產出，不該進 repo）
+council-report-*.html
+council-chamber-*.html
+council-timeline-*.json
+council-transcript-*.md
+
+# Editor / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/

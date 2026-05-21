@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>Council Office — M2.B Editor</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang TC', sans-serif;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 16px;
+    line-height: 1.5;
+    user-select: none;
+  }
+  header {
+    text-align: center;
+    max-width: 1400px;
+    margin: 0 auto 14px;
+  }
+  header h1 { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+  header p { color: #94a3b8; font-size: 13px; }
+  .checkpoint-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    background: #d97706;
+    color: #fef3c7;
+    padding: 3px 10px;
+    border-radius: 100px;
+    margin-bottom: 10px;
+  }
+
+  #toolbar {
+    max-width: 1400px;
+    margin: 0 auto 14px;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #toolbar button {
+    background: #334155;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  #toolbar button:hover:not(:disabled) { background: #475569; }
+  #toolbar button:disabled { opacity: 0.4; cursor: not-allowed; }
+  #toolbar button.primary { background: #1e40af; border-color: #2563eb; }
+  #toolbar button.primary:hover { background: #2563eb; }
+  #toolbar button.danger { background: #7c2d12; border-color: #c2410c; }
+  #toolbar button.danger:hover { background: #c2410c; }
+  #toolbar .toolbar-spacer { flex: 1; }
+  #toolbar #mode-toggle {
+    background: #059669;
+    border-color: #10b981;
+  }
+  #toolbar #mode-toggle.view {
+    background: #6b21a8;
+    border-color: #a855f7;
+  }
+  #toolbar #layout-name {
+    background: #0f172a;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 13px;
+    font-family: inherit;
+    min-width: 200px;
+  }
+
+  main {
+    max-width: 1400px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 200px 1fr 260px;
+    gap: 12px;
+  }
+
+  aside {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 14px;
+    height: fit-content;
+  }
+  aside h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #94a3b8;
+    margin-bottom: 8px;
+    font-weight: 700;
+  }
+  aside h3 {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #64748b;
+    margin: 10px 0 6px;
+    font-weight: 600;
+  }
+
+  /* 家具庫 */
+  .furniture-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .furniture-item {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 6px 4px;
+    text-align: center;
+    cursor: grab;
+    transition: all 0.1s;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .furniture-item:hover {
+    border-color: #1e40af;
+    background: #1e2435;
+    transform: translateY(-1px);
+  }
+  .furniture-item:active {
+    cursor: grabbing;
+    transform: scale(0.95);
+  }
+  .furniture-item svg {
+    image-rendering: pixelated;
+  }
+  .furniture-item .item-label {
+    font-size: 10px;
+    color: #cbd5e0;
+    font-weight: 600;
+  }
+
+  /* 場景 */
+  #office {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 10px;
+    position: relative;
+  }
+  #office svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    border-radius: 8px;
+  }
+  body.edit-mode #office svg { cursor: crosshair; }
+  body.view-mode #office svg { cursor: default; }
+
+  body.dragging-furniture { cursor: grabbing !important; }
+  body.dragging-furniture * { cursor: grabbing !important; }
+
+  /* 選中家具樣式 */
+  .furniture.selected {
+    outline: 2px dashed #fbbf24;
+    outline-offset: 2px;
+  }
+  body.view-mode .furniture { pointer-events: none; }
+  body.edit-mode .furniture { cursor: pointer; }
+
+  /* 屬性面板 */
+  .prop-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid #334155;
+    font-size: 12px;
+  }
+  .prop-row:last-child { border-bottom: none; }
+  .prop-row .key { color: #94a3b8; }
+  .prop-row .val { color: #f1f5f9; font-family: ui-monospace, monospace; font-size: 11px; }
+  .prop-row select, .prop-row button {
+    background: #0f172a;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .prop-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .prop-actions button {
+    flex: 1;
+    background: #334155;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 6px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .prop-actions button.danger {
+    background: #7c2d12;
+    border-color: #c2410c;
+  }
+  .prop-actions button.danger:hover { background: #c2410c; }
+  .prop-actions button:hover { background: #475569; }
+  .prop-rotate {
+    display: flex;
+    gap: 4px;
+  }
+  .prop-rotate button {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  #empty-selection {
+    color: #64748b;
+    font-size: 12px;
+    font-style: italic;
+    text-align: center;
+    padding: 20px 0;
+  }
+
+  /* View mode 隱藏 editor UI */
+  body.view-mode #furniture-library,
+  body.view-mode #properties-panel,
+  body.view-mode #toolbar .editor-only {
+    display: none;
+  }
+  body.view-mode main {
+    grid-template-columns: 1fr;
+  }
+
+  /* Idle 動畫 */
+  .character-wrap {
+    animation: idle-bob 2.4s ease-in-out infinite;
+  }
+  @keyframes idle-bob {
+    0%, 100% { transform: translate(var(--cx), var(--cy)); }
+    50% { transform: translate(var(--cx), calc(var(--cy) - 2px)); }
+  }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #1e293b;
+    color: #f1f5f9;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 10px 18px;
+    font-size: 13px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body class="edit-mode">
+
+<header>
+  <div class="checkpoint-tag">M2 · Checkpoint B</div>
+  <h1>Council Office — Editor 模式</h1>
+  <p>拖放家具佈置辦公室 · 自動存 localStorage · 可匯出 / 匯入 JSON</p>
+</header>
+
+<div id="toolbar">
+  <button id="mode-toggle">✏️ Edit</button>
+  <input type="text" id="layout-name" placeholder="Layout name">
+  <span class="toolbar-spacer"></span>
+  <button id="btn-undo" class="editor-only" disabled>↶ Undo</button>
+  <button id="btn-redo" class="editor-only" disabled>↷ Redo</button>
+  <button id="btn-import" class="editor-only">📂 Import</button>
+  <button id="btn-export">📥 Export</button>
+  <button id="btn-reset" class="danger editor-only">🗑 Reset</button>
+  <input type="file" id="file-input" accept=".json" style="display:none">
+</div>
+
+<main>
+  <!-- 左欄：家具庫 -->
+  <aside id="furniture-library">
+    <h2>家具庫</h2>
+    <p style="font-size:11px;color:#94a3b8;margin-bottom:10px;">拖到場景</p>
+    <h3>工位</h3>
+    <div class="furniture-grid" data-category="work">
+      <div class="furniture-item" data-type="desk"><span class="preview"></span><span class="item-label">Desk</span></div>
+      <div class="furniture-item" data-type="chair"><span class="preview"></span><span class="item-label">Chair</span></div>
+      <div class="furniture-item" data-type="chairman-desk"><span class="preview"></span><span class="item-label">CH Desk</span></div>
+      <div class="furniture-item" data-type="chairman-chair"><span class="preview"></span><span class="item-label">CH Chair</span></div>
+    </div>
+    <h3>配件</h3>
+    <div class="furniture-grid" data-category="accessories">
+      <div class="furniture-item" data-type="bookshelf"><span class="preview"></span><span class="item-label">書櫃</span></div>
+      <div class="furniture-item" data-type="whiteboard"><span class="preview"></span><span class="item-label">白板</span></div>
+      <div class="furniture-item" data-type="plant"><span class="preview"></span><span class="item-label">植物</span></div>
+      <div class="furniture-item" data-type="coffee"><span class="preview"></span><span class="item-label">咖啡機</span></div>
+    </div>
+    <h3>裝飾</h3>
+    <div class="furniture-grid" data-category="decor">
+      <div class="furniture-item" data-type="lamp"><span class="preview"></span><span class="item-label">燈</span></div>
+      <div class="furniture-item" data-type="poster"><span class="preview"></span><span class="item-label">海報</span></div>
+      <div class="furniture-item" data-type="carpet"><span class="preview"></span><span class="item-label">地毯</span></div>
+    </div>
+  </aside>
+
+  <!-- 中欄：場景 -->
+  <div id="office">
+    <svg viewBox="0 0 768 480" id="office-svg" shape-rendering="crispEdges"></svg>
+  </div>
+
+  <!-- 右欄：屬性面板 -->
+  <aside id="properties-panel">
+    <h2>選取屬性</h2>
+    <div id="empty-selection">未選取任何家具<br><span style="font-size:10px">點擊家具開始編輯</span></div>
+    <div id="properties-form" hidden>
+      <div class="prop-row">
+        <span class="key">類型</span>
+        <span class="val" id="prop-type">-</span>
+      </div>
+      <div class="prop-row">
+        <span class="key">位置</span>
+        <span class="val" id="prop-pos">-</span>
+      </div>
+      <div class="prop-row">
+        <span class="key">旋轉</span>
+        <div class="prop-rotate">
+          <button id="btn-rotate-left">↺</button>
+          <span class="val" id="prop-rotation">0°</span>
+          <button id="btn-rotate-right">↻</button>
+        </div>
+      </div>
+      <div class="prop-row" id="assign-row">
+        <span class="key">指派給</span>
+        <select id="prop-assign">
+          <option value="">(無)</option>
+        </select>
+      </div>
+      <div class="prop-actions">
+        <button id="btn-duplicate">🗐 複製</button>
+        <button id="btn-delete" class="danger">🗑 刪除</button>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<div id="toast"></div>
+
+<script src="characters.js"></script>
+<script src="scene.js"></script>
+<script src="default-layout.js"></script>
+<script src="default-timeline.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// 狀態
+// ═══════════════════════════════════════════════════════════════════════
+
+const STORAGE_KEY = 'council-office-layout';
+const officeSvg = document.getElementById('office-svg');
+
+// 載入 layout：優先 localStorage，否則 default
+let currentLayout = loadLayout();
+let selectedId = null;
+let history = [];          // undo stack
+let future = [];           // redo stack
+const MAX_HISTORY = 50;
+
+function loadLayout() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) { /* ignore */ }
+  // 深拷貝 default
+  return JSON.parse(JSON.stringify(LAYOUT_DEFAULT));
+}
+
+function saveLayout() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(currentLayout));
+  } catch (e) { console.warn('localStorage failed', e); }
+}
+
+function snapshotForUndo() {
+  history.push(JSON.stringify(currentLayout));
+  if (history.length > MAX_HISTORY) history.shift();
+  future = [];
+  updateUndoRedoButtons();
+}
+
+function undo() {
+  if (history.length === 0) return;
+  future.push(JSON.stringify(currentLayout));
+  currentLayout = JSON.parse(history.pop());
+  selectedId = null;
+  renderAll();
+  saveLayout();
+  updateUndoRedoButtons();
+}
+
+function redo() {
+  if (future.length === 0) return;
+  history.push(JSON.stringify(currentLayout));
+  currentLayout = JSON.parse(future.pop());
+  selectedId = null;
+  renderAll();
+  saveLayout();
+  updateUndoRedoButtons();
+}
+
+function updateUndoRedoButtons() {
+  document.getElementById('btn-undo').disabled = history.length === 0;
+  document.getElementById('btn-redo').disabled = future.length === 0;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 主渲染
+// ═══════════════════════════════════════════════════════════════════════
+
+function renderAll() {
+  // 清空 SVG
+  while (officeSvg.firstChild) officeSvg.removeChild(officeSvg.firstChild);
+  // viewBox
+  officeSvg.setAttribute('viewBox', currentLayout.viewBox.join(' '));
+  // 場景
+  renderLayout(officeSvg, currentLayout);
+  // 角色
+  placeCharacters();
+  // 點擊家具選取
+  hookFurnitureSelection();
+  // 屬性面板
+  updatePropertiesPanel();
+  // Layout name
+  document.getElementById('layout-name').value = currentLayout.meta?.name || 'Untitled';
+}
+
+function placeCharacters() {
+  const characterLayer = svgEl('g', { id: 'characters' });
+  officeSvg.appendChild(characterLayer);
+
+  // 從 layout 找各 advisor 的 desk
+  const deskByActor = {};
+  for (const f of currentLayout.furniture || []) {
+    if (f.type === 'desk' && f.assignedTo) deskByActor[f.assignedTo] = f;
+  }
+
+  for (const actor of TIMELINE_DEFAULT.actors) {
+    let x, y;
+    if (actor.type === 'advisor') {
+      const desk = deskByActor[actor.id];
+      if (desk) {
+        x = desk.x + 16; y = desk.y + 56;
+      } else {
+        // 沒指派 desk 站在角落
+        x = 32; y = 64;
+      }
+    } else {
+      x = actor.spawn.x; y = actor.spawn.y;
+    }
+    const wrap = svgEl('g', {
+      class: 'character-wrap',
+      'data-actor': actor.id,
+      transform: `translate(${x}, ${y})`,
+    });
+    wrap.style.setProperty('--cx', `${x}px`);
+    wrap.style.setProperty('--cy', `${y}px`);
+    const def = CHARACTERS.find(c => c.id === actor.id);
+    if (def) wrap.appendChild(def.build());
+    characterLayer.appendChild(wrap);
+  }
+}
+
+function hookFurnitureSelection() {
+  officeSvg.querySelectorAll('.furniture').forEach(g => {
+    g.addEventListener('click', e => {
+      e.stopPropagation();
+      const id = g.dataset.id;
+      selectFurniture(id);
+    });
+  });
+}
+
+officeSvg.addEventListener('click', e => {
+  // 點空白 = 取消選取
+  if (e.target === officeSvg || e.target.parentElement === officeSvg.querySelector('.floor')) {
+    selectFurniture(null);
+  }
+});
+
+function selectFurniture(id) {
+  selectedId = id;
+  officeSvg.querySelectorAll('.furniture').forEach(g => {
+    g.classList.toggle('selected', g.dataset.id === id);
+  });
+  updatePropertiesPanel();
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 屬性面板
+// ═══════════════════════════════════════════════════════════════════════
+
+function updatePropertiesPanel() {
+  const empty = document.getElementById('empty-selection');
+  const form = document.getElementById('properties-form');
+  if (!selectedId) {
+    empty.style.display = 'block';
+    form.hidden = true;
+    return;
+  }
+  const f = currentLayout.furniture.find(it => it.id === selectedId);
+  if (!f) {
+    empty.style.display = 'block';
+    form.hidden = true;
+    return;
+  }
+  empty.style.display = 'none';
+  form.hidden = false;
+
+  document.getElementById('prop-type').textContent = f.type;
+  document.getElementById('prop-pos').textContent = `(${f.x}, ${f.y})`;
+  document.getElementById('prop-rotation').textContent = `${f.rotation || 0}°`;
+
+  // 指派 dropdown — 只對 desk 有意義
+  const assignRow = document.getElementById('assign-row');
+  if (f.type === 'desk') {
+    assignRow.style.display = 'flex';
+    const sel = document.getElementById('prop-assign');
+    // 重建 options
+    sel.innerHTML = '<option value="">(無)</option>';
+    for (const actor of TIMELINE_DEFAULT.actors) {
+      if (actor.type !== 'advisor') continue;
+      const opt = document.createElement('option');
+      opt.value = actor.id;
+      opt.textContent = actor.name;
+      if (f.assignedTo === actor.id) opt.selected = true;
+      sel.appendChild(opt);
+    }
+  } else {
+    assignRow.style.display = 'none';
+  }
+}
+
+document.getElementById('prop-assign').addEventListener('change', e => {
+  if (!selectedId) return;
+  const f = currentLayout.furniture.find(it => it.id === selectedId);
+  if (!f) return;
+  snapshotForUndo();
+  // 先清掉其他 desk 同樣 assignedTo 的指派（避免重複）
+  if (e.target.value) {
+    for (const other of currentLayout.furniture) {
+      if (other.type === 'desk' && other.id !== f.id && other.assignedTo === e.target.value) {
+        other.assignedTo = '';
+      }
+    }
+  }
+  f.assignedTo = e.target.value;
+  renderAll();
+  selectFurniture(f.id);
+  saveLayout();
+});
+
+document.getElementById('btn-rotate-left').addEventListener('click', () => {
+  rotateSelected(-90);
+});
+document.getElementById('btn-rotate-right').addEventListener('click', () => {
+  rotateSelected(90);
+});
+
+function rotateSelected(delta) {
+  if (!selectedId) return;
+  const f = currentLayout.furniture.find(it => it.id === selectedId);
+  if (!f) return;
+  snapshotForUndo();
+  f.rotation = ((f.rotation || 0) + delta + 360) % 360;
+  renderAll();
+  selectFurniture(f.id);
+  saveLayout();
+}
+
+document.getElementById('btn-duplicate').addEventListener('click', () => {
+  if (!selectedId) return;
+  const f = currentLayout.furniture.find(it => it.id === selectedId);
+  if (!f) return;
+  snapshotForUndo();
+  const newId = `${f.type}-${Date.now()}`;
+  const copy = { ...f, id: newId, x: f.x + 32, y: f.y + 32, assignedTo: '' };
+  currentLayout.furniture.push(copy);
+  renderAll();
+  selectFurniture(newId);
+  saveLayout();
+  toast('已複製');
+});
+
+document.getElementById('btn-delete').addEventListener('click', () => {
+  if (!selectedId) return;
+  snapshotForUndo();
+  currentLayout.furniture = currentLayout.furniture.filter(f => f.id !== selectedId);
+  selectFurniture(null);
+  renderAll();
+  saveLayout();
+  toast('已刪除');
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 拖放新家具
+// ═══════════════════════════════════════════════════════════════════════
+
+let dragType = null;
+let dragGhost = null;
+
+function buildPreviewSvg(type) {
+  const size = FURNITURE_SIZES[type] || { w: 32, h: 32 };
+  const scale = Math.min(48 / size.w, 32 / size.h);
+  const svg = svgEl('svg', {
+    width: size.w * scale,
+    height: size.h * scale,
+    viewBox: `${0} ${0} ${size.w} ${size.h}`,
+    'shape-rendering': 'crispEdges',
+  });
+  const renderer = FURNITURE_RENDERERS[type];
+  if (renderer) renderer(svg, 0, 0);
+  return svg;
+}
+
+// 在家具庫每個 item 內塞 preview SVG
+document.querySelectorAll('.furniture-item').forEach(item => {
+  const type = item.dataset.type;
+  const preview = item.querySelector('.preview');
+  preview.appendChild(buildPreviewSvg(type));
+});
+
+document.querySelectorAll('.furniture-item').forEach(item => {
+  item.addEventListener('mousedown', e => {
+    if (document.body.classList.contains('view-mode')) return;
+    dragType = item.dataset.type;
+    dragGhost = document.createElement('div');
+    dragGhost.style.cssText = 'position:fixed;pointer-events:none;opacity:0.7;z-index:1000;';
+    dragGhost.appendChild(buildPreviewSvg(dragType));
+    document.body.appendChild(dragGhost);
+    document.body.classList.add('dragging-furniture');
+    moveGhost(e.clientX, e.clientY);
+    e.preventDefault();
+  });
+});
+
+document.addEventListener('mousemove', e => {
+  if (dragGhost) moveGhost(e.clientX, e.clientY);
+});
+
+document.addEventListener('mouseup', e => {
+  if (!dragType) return;
+  const officeRect = officeSvg.getBoundingClientRect();
+  if (e.clientX >= officeRect.left && e.clientX <= officeRect.right
+   && e.clientY >= officeRect.top && e.clientY <= officeRect.bottom) {
+    const vb = currentLayout.viewBox;
+    const svgX = (e.clientX - officeRect.left) * (vb[2] / officeRect.width);
+    const svgY = (e.clientY - officeRect.top) * (vb[3] / officeRect.height);
+    // snap to 16
+    const size = FURNITURE_SIZES[dragType] || { w: 32, h: 32 };
+    const x = Math.max(0, Math.min(vb[2] - size.w, Math.round((svgX - size.w / 2) / 16) * 16));
+    const y = Math.max(0, Math.min(vb[3] - size.h, Math.round((svgY - size.h / 2) / 16) * 16));
+    addFurniture(dragType, x, y);
+  }
+  if (dragGhost) document.body.removeChild(dragGhost);
+  document.body.classList.remove('dragging-furniture');
+  dragType = null;
+  dragGhost = null;
+});
+
+function moveGhost(cx, cy) {
+  if (!dragGhost) return;
+  dragGhost.style.left = `${cx - 24}px`;
+  dragGhost.style.top = `${cy - 16}px`;
+}
+
+function addFurniture(type, x, y) {
+  snapshotForUndo();
+  const newId = `${type}-${Date.now()}`;
+  currentLayout.furniture.push({ id: newId, type, x, y });
+  renderAll();
+  selectFurniture(newId);
+  saveLayout();
+  toast(`已新增 ${type}`);
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 拖移現有家具（在場景內）
+// ═══════════════════════════════════════════════════════════════════════
+
+let moveDrag = null;  // { id, startX, startY, origX, origY }
+
+officeSvg.addEventListener('mousedown', e => {
+  if (document.body.classList.contains('view-mode')) return;
+  const furnitureEl = e.target.closest('.furniture');
+  if (!furnitureEl) return;
+  const id = furnitureEl.dataset.id;
+  const f = currentLayout.furniture.find(it => it.id === id);
+  if (!f) return;
+  const officeRect = officeSvg.getBoundingClientRect();
+  const vb = currentLayout.viewBox;
+  const startSvgX = (e.clientX - officeRect.left) * (vb[2] / officeRect.width);
+  const startSvgY = (e.clientY - officeRect.top) * (vb[3] / officeRect.height);
+  moveDrag = {
+    id,
+    startSvgX, startSvgY,
+    origX: f.x, origY: f.y,
+    moved: false,
+  };
+  e.preventDefault();
+});
+
+document.addEventListener('mousemove', e => {
+  if (!moveDrag) return;
+  const officeRect = officeSvg.getBoundingClientRect();
+  const vb = currentLayout.viewBox;
+  const svgX = (e.clientX - officeRect.left) * (vb[2] / officeRect.width);
+  const svgY = (e.clientY - officeRect.top) * (vb[3] / officeRect.height);
+  const dx = svgX - moveDrag.startSvgX;
+  const dy = svgY - moveDrag.startSvgY;
+  if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+  const f = currentLayout.furniture.find(it => it.id === moveDrag.id);
+  if (!f) return;
+  const size = FURNITURE_SIZES[f.type] || { w: 32, h: 32 };
+  const newX = Math.max(0, Math.min(vb[2] - size.w, Math.round((moveDrag.origX + dx) / 16) * 16));
+  const newY = Math.max(0, Math.min(vb[3] - size.h, Math.round((moveDrag.origY + dy) / 16) * 16));
+  if (newX !== f.x || newY !== f.y) {
+    if (!moveDrag.moved) {
+      snapshotForUndo();
+      moveDrag.moved = true;
+    }
+    f.x = newX; f.y = newY;
+    renderAll();
+    selectFurniture(f.id);
+  }
+});
+
+document.addEventListener('mouseup', () => {
+  if (moveDrag) {
+    if (moveDrag.moved) saveLayout();
+    moveDrag = null;
+  }
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Layout name 編輯
+// ═══════════════════════════════════════════════════════════════════════
+
+document.getElementById('layout-name').addEventListener('change', e => {
+  if (!currentLayout.meta) currentLayout.meta = {};
+  currentLayout.meta.name = e.target.value;
+  saveLayout();
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Toolbar
+// ═══════════════════════════════════════════════════════════════════════
+
+document.getElementById('mode-toggle').addEventListener('click', () => {
+  const btn = document.getElementById('mode-toggle');
+  if (document.body.classList.contains('edit-mode')) {
+    document.body.classList.remove('edit-mode');
+    document.body.classList.add('view-mode');
+    btn.textContent = '👁 View';
+    btn.classList.add('view');
+    selectFurniture(null);
+  } else {
+    document.body.classList.remove('view-mode');
+    document.body.classList.add('edit-mode');
+    btn.textContent = '✏️ Edit';
+    btn.classList.remove('view');
+  }
+});
+
+document.getElementById('btn-undo').addEventListener('click', undo);
+document.getElementById('btn-redo').addEventListener('click', redo);
+
+document.getElementById('btn-export').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(currentLayout, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${currentLayout.meta?.name || 'layout'}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('已匯出');
+});
+
+document.getElementById('btn-import').addEventListener('click', () => {
+  document.getElementById('file-input').click();
+});
+document.getElementById('file-input').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    if (!parsed.furniture || !Array.isArray(parsed.furniture)) throw new Error('無效格式');
+    snapshotForUndo();
+    currentLayout = parsed;
+    renderAll();
+    saveLayout();
+    toast('已匯入');
+  } catch (err) {
+    toast('匯入失敗：' + err.message);
+  }
+  e.target.value = '';
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  if (!confirm('確定要重置為預設 layout？目前的佈置會遺失。')) return;
+  snapshotForUndo();
+  currentLayout = JSON.parse(JSON.stringify(LAYOUT_DEFAULT));
+  selectFurniture(null);
+  renderAll();
+  saveLayout();
+  toast('已重置');
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Toast
+// ═══════════════════════════════════════════════════════════════════════
+
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1500);
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 鍵盤快捷鍵
+// ═══════════════════════════════════════════════════════════════════════
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey) {
+    e.preventDefault(); undo();
+  } else if ((e.metaKey || e.ctrlKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+    e.preventDefault(); redo();
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+    e.preventDefault();
+    document.getElementById('btn-delete').click();
+  } else if (e.key === 'd' && selectedId) {
+    e.preventDefault();
+    document.getElementById('btn-duplicate').click();
+  } else if (e.key === 'r' && selectedId) {
+    e.preventDefault();
+    rotateSelected(90);
+  } else if (e.key === 'Escape') {
+    selectFurniture(null);
+  }
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 初始化
+// ═══════════════════════════════════════════════════════════════════════
+
+renderAll();
+updateUndoRedoButtons();
+</script>
+</body>
+</html>

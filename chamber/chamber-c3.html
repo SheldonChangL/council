@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>Council Office — C3 4-Round 動畫</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang TC', sans-serif;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 24px 24px 80px;
+    line-height: 1.5;
+  }
+  header {
+    text-align: center;
+    max-width: 1180px;
+    margin: 0 auto 16px;
+  }
+  header h1 { font-size: 24px; font-weight: 700; margin-bottom: 8px; }
+  header p { color: #94a3b8; font-size: 14px; }
+  .checkpoint-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    background: #7c2d12;
+    color: #fed7aa;
+    padding: 3px 10px;
+    border-radius: 100px;
+    margin-bottom: 12px;
+  }
+
+  #controls {
+    max-width: 1180px;
+    margin: 0 auto 16px;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 12px 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  #controls button {
+    background: #334155;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 14px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  #controls button:hover { background: #475569; }
+  #controls button.primary { background: #1e40af; border-color: #2563eb; }
+  #controls button.primary:hover { background: #2563eb; }
+  #controls select {
+    background: #334155;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 13px;
+    font-family: inherit;
+  }
+  #time-display {
+    font-family: ui-monospace, monospace;
+    font-size: 13px;
+    color: #94a3b8;
+    min-width: 110px;
+  }
+  #round-indicator {
+    flex: 1;
+    min-width: 280px;
+  }
+  .round-label {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #f1f5f9;
+    margin-bottom: 6px;
+  }
+  .round-progress-track {
+    height: 8px;
+    background: #0f172a;
+    border-radius: 100px;
+    overflow: hidden;
+    display: flex;
+  }
+  .round-segment {
+    height: 100%;
+    border-right: 1px solid #1e293b;
+    transition: opacity 0.2s;
+    opacity: 0.35;
+  }
+  .round-segment:last-child { border-right: none; }
+  .round-segment.active { opacity: 1; }
+
+  main {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 1fr 240px;
+    gap: 18px;
+  }
+  #office {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 12px;
+    position: relative;
+  }
+  #office svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    border-radius: 8px;
+  }
+  aside {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 16px;
+    height: fit-content;
+  }
+  aside h2 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #94a3b8;
+    margin-bottom: 12px;
+  }
+  .roster-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid #334155;
+    font-size: 13px;
+    transition: background 0.15s;
+    border-radius: 4px;
+  }
+  .roster-row.active {
+    background: #334155;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .roster-row:last-child { border-bottom: none; }
+  .roster-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .roster-name { font-weight: 600; color: #f1f5f9; }
+  .roster-tag { font-size: 11px; color: #94a3b8; }
+
+  /* === 角色狀態 CSS === */
+  .character-wrap {
+    transition: opacity 0.3s;
+  }
+  .character-wrap.idle {
+    animation: idle-bob 2.4s ease-in-out infinite;
+  }
+  .character-wrap.speaking {
+    animation: speaking-bob 0.5s ease-in-out infinite;
+  }
+  .character-wrap.walking {
+    animation: walk-bob 0.4s ease-in-out infinite;
+  }
+  .character-wrap.reading [data-character] {
+    transform: rotate(8deg);
+    transform-origin: 32px 80px;
+    transform-box: fill-box;
+  }
+  .character-wrap.pointing [data-character] {
+    transform: scale(1.05);
+    transform-origin: 32px 80px;
+    transform-box: fill-box;
+  }
+  @keyframes idle-bob {
+    0%, 100% { transform: translate(var(--cx), var(--cy)); }
+    50% { transform: translate(var(--cx), calc(var(--cy) - 2px)); }
+  }
+  @keyframes speaking-bob {
+    0%, 100% { transform: translate(var(--cx), var(--cy)); }
+    50% { transform: translate(var(--cx), calc(var(--cy) - 1px)); }
+  }
+  @keyframes walk-bob {
+    0%, 100% { transform: translate(var(--cx), var(--cy)); }
+    50% { transform: translate(var(--cx), calc(var(--cy) - 3px)); }
+  }
+
+  footer {
+    text-align: center;
+    margin-top: 32px;
+    font-size: 12px;
+    color: #64748b;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="checkpoint-tag">M1 · Checkpoint 3</div>
+  <h1>Council Office — 4-Round Debate 動畫</h1>
+  <p>Round 1 並行發言 → Round 2 互讀 → Round 3 互指 → Chairman 宣判</p>
+</header>
+
+<div id="controls">
+  <button id="btn-play" class="primary">▶ Play</button>
+  <button id="btn-restart">⟲ Restart</button>
+  <select id="speed">
+    <option value="0.5">0.5×</option>
+    <option value="1" selected>1×</option>
+    <option value="2">2×</option>
+    <option value="4">4×</option>
+  </select>
+  <div id="time-display">0.0s / 28.0s</div>
+  <div id="round-indicator">
+    <div class="round-label" id="round-label">準備中</div>
+    <div class="round-progress-track" id="round-track"></div>
+  </div>
+</div>
+
+<main>
+  <div id="office">
+    <svg viewBox="0 0 768 480" id="office-svg" shape-rendering="crispEdges"></svg>
+  </div>
+  <aside>
+    <h2>Roster</h2>
+    <div id="roster"></div>
+  </aside>
+</main>
+
+<footer>
+  Mock timeline · 接 council.py 後會由實際 LLM 事件驅動
+</footer>
+
+<script src="characters.js"></script>
+<script src="default-timeline.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// 場景常數
+// ═══════════════════════════════════════════════════════════════════════
+
+const TILE = 32;
+const OFFICE_W = 24;
+const OFFICE_H = 15;
+const officeSvg = document.getElementById('office-svg');
+
+function svgRect(parent, x, y, w, h, fill) {
+  parent.appendChild(svgEl('rect', { x, y, width: w, height: h, fill }));
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 場景渲染 (與 C2 相同)
+// ═══════════════════════════════════════════════════════════════════════
+
+function renderFloor(parent) {
+  const g = svgEl('g', { id: 'floor' });
+  svgRect(g, 0, 0, OFFICE_W * TILE, OFFICE_H * TILE, '#c8a878');
+  for (let row = 0; row < OFFICE_H; row++) {
+    for (let col = 0; col < OFFICE_W; col++) {
+      const x = col * TILE, y = row * TILE;
+      const base = (row + Math.floor(col / 2)) % 2 === 0 ? '#b89060' : '#a17143';
+      svgRect(g, x, y, TILE, TILE, base);
+      svgRect(g, x, y + 8, TILE, 1, '#8a5a2c');
+      svgRect(g, x, y + 22, TILE, 1, '#8a5a2c');
+      svgRect(g, x + TILE - 1, y, 1, TILE, '#7a4a1c');
+      svgRect(g, x, y + TILE - 1, TILE, 1, '#7a4a1c');
+    }
+  }
+  parent.appendChild(g);
+}
+
+function drawWallTile(parent, x, y, base, dark, light) {
+  svgRect(parent, x, y, TILE, TILE, base);
+  svgRect(parent, x + 1, y + 1, 14, 14, light);
+  svgRect(parent, x + 17, y + 1, 14, 14, light);
+  svgRect(parent, x - 7, y + 17, 14, 14, light);
+  svgRect(parent, x + 9, y + 17, 14, 14, light);
+  svgRect(parent, x + 25, y + 17, 14, 14, light);
+  svgRect(parent, x, y + 15, TILE, 2, dark);
+  svgRect(parent, x + 15, y, 2, 15, dark);
+  svgRect(parent, x + 7, y + 17, 2, 14, dark);
+  svgRect(parent, x + 23, y + 17, 2, 14, dark);
+}
+
+function renderWalls(parent) {
+  const g = svgEl('g', { id: 'walls' });
+  for (let col = 0; col < OFFICE_W; col++) {
+    drawWallTile(g, col * TILE, 0, '#3d2817', '#2d1c0f', '#5a3a22');
+    drawWallTile(g, col * TILE, (OFFICE_H - 1) * TILE, '#3d2817', '#2d1c0f', '#5a3a22');
+  }
+  for (let row = 0; row < OFFICE_H; row++) {
+    drawWallTile(g, 0, row * TILE, '#3d2817', '#2d1c0f', '#5a3a22');
+    drawWallTile(g, (OFFICE_W - 1) * TILE, row * TILE, '#3d2817', '#2d1c0f', '#5a3a22');
+  }
+  parent.appendChild(g);
+}
+
+function renderDesk(parent, x, y) {
+  const g = svgEl('g');
+  svgRect(g, x, y, 64, 40, '#5d4037');
+  svgRect(g, x, y, 64, 2, '#7a5a48');
+  svgRect(g, x, y + 38, 64, 2, '#3e2723');
+  svgRect(g, x + 62, y, 2, 40, '#3e2723');
+  svgRect(g, x + 8, y + 6, 24, 16, '#1a202c');
+  svgRect(g, x + 10, y + 8, 20, 12, '#0d9488');
+  svgRect(g, x + 8, y + 22, 24, 2, '#4a5568');
+  svgRect(g, x + 10, y + 28, 22, 6, '#1a202c');
+  svgRect(g, x + 11, y + 29, 20, 4, '#2d3748');
+  svgRect(g, x + 42, y + 12, 8, 10, '#cbd5e0');
+  svgRect(g, x + 43, y + 13, 6, 8, '#7c2d12');
+  svgRect(g, x + 38, y + 24, 16, 12, '#fef3c7');
+  svgRect(g, x + 40, y + 26, 12, 1, '#94918a');
+  svgRect(g, x + 40, y + 28, 10, 1, '#94918a');
+  svgRect(g, x + 40, y + 30, 12, 1, '#94918a');
+  parent.appendChild(g);
+}
+
+function renderChair(parent, x, y) {
+  const g = svgEl('g');
+  svgRect(g, x + 8, y, 32, 6, '#2d3748');
+  svgRect(g, x + 8, y, 32, 2, '#4a5568');
+  svgRect(g, x + 4, y + 8, 40, 22, '#1a202c');
+  svgRect(g, x + 4, y + 8, 40, 2, '#2d3748');
+  svgRect(g, x + 6, y + 30, 4, 8, '#4a5568');
+  svgRect(g, x + 38, y + 30, 4, 8, '#4a5568');
+  parent.appendChild(g);
+}
+
+function renderChairmanDesk(parent, x, y) {
+  const g = svgEl('g');
+  svgRect(g, x, y, 192, 56, '#3e2723');
+  svgRect(g, x, y, 192, 3, '#d4a017');
+  svgRect(g, x, y + 53, 192, 3, '#d4a017');
+  svgRect(g, x, y, 3, 56, '#d4a017');
+  svgRect(g, x + 189, y, 3, 56, '#d4a017');
+  svgRect(g, x + 6, y + 10, 180, 1, '#5d4037');
+  svgRect(g, x + 6, y + 30, 180, 1, '#5d4037');
+  svgRect(g, x + 60, y + 10, 72, 32, '#1a202c');
+  svgRect(g, x + 64, y + 14, 64, 24, '#1e40af');
+  svgRect(g, x + 60, y + 42, 72, 4, '#4a5568');
+  svgRect(g, x + 12, y + 18, 28, 26, '#fef3c7');
+  svgRect(g, x + 16, y + 22, 20, 1, '#94918a');
+  svgRect(g, x + 16, y + 26, 18, 1, '#94918a');
+  svgRect(g, x + 16, y + 30, 20, 1, '#94918a');
+  svgRect(g, x + 16, y + 34, 16, 1, '#94918a');
+  svgRect(g, x + 148, y + 18, 28, 6, '#92400e');
+  svgRect(g, x + 152, y + 24, 4, 16, '#92400e');
+  parent.appendChild(g);
+}
+
+function renderChairmanChair(parent, x, y) {
+  const g = svgEl('g');
+  svgRect(g, x + 8, y, 48, 16, '#1a202c');
+  svgRect(g, x + 8, y, 48, 3, '#d4a017');
+  svgRect(g, x + 10, y + 4, 44, 10, '#3e2723');
+  svgRect(g, x + 4, y + 18, 56, 28, '#1a202c');
+  svgRect(g, x + 4, y + 18, 56, 3, '#3e2723');
+  svgRect(g, x, y + 18, 6, 24, '#3e2723');
+  svgRect(g, x + 58, y + 18, 6, 24, '#3e2723');
+  svgRect(g, x + 10, y + 46, 6, 12, '#3e2723');
+  svgRect(g, x + 48, y + 46, 6, 12, '#3e2723');
+  parent.appendChild(g);
+}
+
+function renderBookshelf(parent, x, y) {
+  const g = svgEl('g');
+  svgRect(g, x, y, 64, 96, '#5d4037');
+  svgRect(g, x + 2, y + 2, 60, 92, '#3e2723');
+  const colors = [
+    ['#c53030', '#2c5282', '#2f855a', '#d69e2e', '#7c3aed', '#1e293b'],
+    ['#9c4221', '#2f855a', '#d69e2e', '#c53030', '#1e293b', '#7c3aed'],
+    ['#7c3aed', '#d69e2e', '#c53030', '#2c5282', '#2f855a', '#1e293b'],
+    ['#2f855a', '#c53030', '#7c3aed', '#2c5282', '#d69e2e', '#1a202c'],
+  ];
+  for (let shelf = 0; shelf < 4; shelf++) {
+    const sy = y + 4 + shelf * 22;
+    svgRect(g, x + 2, sy + 18, 60, 2, '#5d4037');
+    let bx = x + 4;
+    for (let b = 0; b < 6; b++) {
+      const bw = 9 + (b % 2);
+      svgRect(g, bx, sy, bw - 1, 18, colors[shelf][b]);
+      svgRect(g, bx, sy, bw - 1, 2, '#f7fafc');
+      bx += bw;
+    }
+  }
+  parent.appendChild(g);
+}
+
+function renderPlant(parent, x, y) {
+  const g = svgEl('g');
+  svgRect(g, x + 6, y + 4, 20, 4, '#38a169');
+  svgRect(g, x + 2, y + 8, 28, 6, '#38a169');
+  svgRect(g, x + 4, y + 14, 24, 8, '#2f855a');
+  svgRect(g, x + 8, y + 22, 16, 4, '#38a169');
+  svgRect(g, x + 8, y + 6, 6, 2, '#48bb78');
+  svgRect(g, x + 16, y + 10, 6, 2, '#48bb78');
+  svgRect(g, x + 6, y + 16, 4, 4, '#48bb78');
+  svgRect(g, x + 6, y + 26, 20, 18, '#7c2d12');
+  svgRect(g, x + 6, y + 26, 20, 2, '#9c4221');
+  svgRect(g, x + 6, y + 42, 20, 2, '#4a1d0a');
+  parent.appendChild(g);
+}
+
+function renderWhiteboard(parent, x, y) {
+  const g = svgEl('g');
+  svgRect(g, x, y, 192, 64, '#2d3748');
+  svgRect(g, x + 4, y + 4, 184, 56, '#f7fafc');
+  svgRect(g, x + 4, y + 4, 184, 2, '#e2e8f0');
+  // 大字 COUNCIL
+  const letters = [
+    [16, [[0,0,8,2],[ -2,2,2,12],[0,12,8,2]]],  // C
+    [30, [[0,0,8,2],[-2,2,2,10],[8,2,2,10],[0,12,8,2]]],  // O
+    [44, [[0,0,2,12],[8,0,2,12],[2,12,6,2]]],  // U
+    [58, [[0,0,2,14],[8,0,2,14],[2,2,2,2],[4,4,2,2],[6,6,2,2]]],  // N
+    [74, [[0,0,8,2],[-2,2,2,12],[0,12,8,2]]],  // C
+    [88, [[0,0,2,14]]],  // I
+    [94, [[0,0,2,14],[2,12,6,2]]],  // L
+  ];
+  for (const [lx, parts] of letters) {
+    for (const [dx, dy, dw, dh] of parts) {
+      svgRect(g, x + lx + dx, y + 16 + dy, dw, dh, '#1a202c');
+    }
+  }
+  // ?
+  svgRect(g, x + 116, y + 18, 8, 2, '#dc2626');
+  svgRect(g, x + 122, y + 20, 2, 4, '#dc2626');
+  svgRect(g, x + 120, y + 24, 2, 2, '#dc2626');
+  svgRect(g, x + 120, y + 28, 2, 2, '#dc2626');
+  svgRect(g, x + 14, y + 40, 60, 2, '#dc2626');
+  svgRect(g, x + 78, y + 44, 50, 2, '#1e40af');
+  svgRect(g, x + 130, y + 40, 50, 2, '#2f855a');
+  svgRect(g, x + 80, y + 56, 32, 4, '#2d3748');
+  svgRect(g, x + 84, y + 58, 8, 1, '#dc2626');
+  svgRect(g, x + 96, y + 58, 8, 1, '#1e40af');
+  parent.appendChild(g);
+}
+
+function renderCoffee(parent, x, y) {
+  const g = svgEl('g');
+  svgRect(g, x + 4, y + 2, 24, 36, '#1a202c');
+  svgRect(g, x + 4, y + 2, 24, 2, '#4a5568');
+  svgRect(g, x + 8, y + 6, 16, 6, '#0d9488');
+  svgRect(g, x + 10, y + 8, 12, 2, '#5eead4');
+  svgRect(g, x + 8, y + 14, 4, 4, '#dc2626');
+  svgRect(g, x + 14, y + 14, 4, 4, '#fbbf24');
+  svgRect(g, x + 20, y + 14, 4, 4, '#22c55e');
+  svgRect(g, x + 12, y + 22, 8, 4, '#4a5568');
+  svgRect(g, x + 14, y + 26, 4, 2, '#94a3b8');
+  svgRect(g, x + 12, y + 30, 8, 8, '#f7fafc');
+  svgRect(g, x + 13, y + 31, 6, 6, '#7c2d12');
+  svgRect(g, x + 2, y + 38, 28, 8, '#0f172a');
+  svgRect(g, x + 2, y + 38, 28, 2, '#2d3748');
+  parent.appendChild(g);
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 從 TIMELINE_DEFAULT 載入：角色位置 / rounds / events
+// ═══════════════════════════════════════════════════════════════════════
+
+const TIMELINE = TIMELINE_DEFAULT;
+const ROUNDS = TIMELINE.rounds;
+const TOTAL_DURATION = TIMELINE.duration;
+
+const ACTOR_BY_ID = {};
+for (const a of TIMELINE.actors) ACTOR_BY_ID[a.id] = a;
+
+const ADVISOR_POSITIONS = TIMELINE.actors
+  .filter(a => a.type === 'advisor')
+  .map(a => ({ id: a.id, x: a.spawn.x, y: a.spawn.y }));
+
+const _chairmanActor = TIMELINE.actors.find(a => a.type === 'chairman');
+const CHAIRMAN_POSITION = { x: _chairmanActor.spawn.x, y: _chairmanActor.spawn.y };
+
+// 桌子位置由 advisor 站位反推（advisor 站在桌子前方）
+const ADVISOR_DESKS = ADVISOR_POSITIONS.map(p => ({ x: p.x - 16, y: p.y - 56 }));
+const CHAIRMAN_DESK = { x: CHAIRMAN_POSITION.x - 64, y: CHAIRMAN_POSITION.y - 64 };
+const ADVISOR_CHAIRS = ADVISOR_POSITIONS.map(p => ({ x: p.x + 8, y: p.y - 16 }));
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 場景組裝
+// ═══════════════════════════════════════════════════════════════════════
+
+renderFloor(officeSvg);
+renderWalls(officeSvg);
+renderWhiteboard(officeSvg, 224, 32);
+renderBookshelf(officeSvg, 32, 192);
+renderPlant(officeSvg, 704, 224);
+renderPlant(officeSvg, 704, 384);
+renderCoffee(officeSvg, 640, 416);
+renderChairmanDesk(officeSvg, CHAIRMAN_DESK.x, CHAIRMAN_DESK.y);
+renderChairmanChair(officeSvg, CHAIRMAN_POSITION.x, CHAIRMAN_POSITION.y - 8);
+for (const d of ADVISOR_DESKS) renderDesk(officeSvg, d.x, d.y);
+for (const c of ADVISOR_CHAIRS) renderChair(officeSvg, c.x, c.y);
+
+// 角色層
+const characterLayer = svgEl('g', { id: 'characters' });
+officeSvg.appendChild(characterLayer);
+
+// 泡泡 / 箭頭層 (在角色之上)
+const overlayLayer = svgEl('g', { id: 'overlay' });
+officeSvg.appendChild(overlayLayer);
+
+function placeCharacter(id, x, y) {
+  const wrap = svgEl('g', {
+    class: 'character-wrap idle',
+    'data-actor': id,
+    transform: `translate(${x}, ${y})`,
+  });
+  wrap.style.setProperty('--cx', `${x}px`);
+  wrap.style.setProperty('--cy', `${y}px`);
+  const def = CHARACTERS.find(c => c.id === id);
+  if (def) wrap.appendChild(def.build());
+  characterLayer.appendChild(wrap);
+  return wrap;
+}
+
+placeCharacter('chairman', CHAIRMAN_POSITION.x, CHAIRMAN_POSITION.y);
+ADVISOR_POSITIONS.forEach(pos => placeCharacter(pos.id, pos.x, pos.y));
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Timeline (從 TIMELINE.events 載入，攤平 params 到 event level)
+// ═══════════════════════════════════════════════════════════════════════
+
+const ALL_ACTORS = TIMELINE.actors.map(a => a.id);
+
+const EVENTS = TIMELINE.events.map(e => ({
+  actor: e.actor,
+  t: e.t,
+  dur: e.dur,
+  type: e.type,
+  ...(e.params || {}),
+}));
+
+function preprocessTimeline(events) {
+  const byActor = {};
+  for (const e of events) (byActor[e.actor] ||= []).push(e);
+  for (const list of Object.values(byActor)) list.sort((a, b) => a.t - b.t);
+
+  for (const [actor, list] of Object.entries(byActor)) {
+    const spawn = ACTOR_BY_ID[actor].spawn;
+    let curX = spawn.x, curY = spawn.y;
+    for (const e of list) {
+      if (e.type === 'walk') {
+        e.fromX = curX; e.fromY = curY;
+        curX = e.tx; curY = e.ty;
+      }
+    }
+  }
+  return events;
+}
+
+preprocessTimeline(EVENTS);
+const eventsByActor = {};
+for (const e of EVENTS) (eventsByActor[e.actor] ||= []).push(e);
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Bubble system
+// ═══════════════════════════════════════════════════════════════════════
+
+function wrapText(text, maxChars) {
+  const chars = [...text];
+  const lines = [];
+  let line = '';
+  for (const ch of chars) {
+    line += ch;
+    if (line.length >= maxChars) {
+      lines.push(line);
+      line = '';
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function showBubble(actor, text, big = false, typeOpts = null) {
+  const id = `bubble-${actor}`;
+  let bubble = document.getElementById(id);
+  if (!bubble) {
+    bubble = svgEl('g', { id, class: 'speech-bubble' });
+    bubble.appendChild(svgEl('rect', { rx: 6, ry: 6, fill: '#f7fafc', stroke: '#1a202c', 'stroke-width': 1.5 }));
+    bubble.appendChild(svgEl('polygon', { fill: '#f7fafc', stroke: '#1a202c', 'stroke-width': 1.5 }));
+    bubble.appendChild(svgEl('text', { fill: '#1a202c', 'font-family': '-apple-system, sans-serif', 'font-size': big ? 13 : 11, 'font-weight': 600 }));
+    overlayLayer.appendChild(bubble);
+  }
+
+  const wrap = document.querySelector(`.character-wrap[data-actor="${actor}"]`);
+  if (!wrap) return;
+  const trMatch = wrap.getAttribute('transform').match(/translate\(([\d.-]+),\s*([\d.-]+)\)/);
+  if (!trMatch) return;
+  const ax = parseFloat(trMatch[1]), ay = parseFloat(trMatch[2]);
+
+  const fullText = text || '';
+  // sequential 對話：一次只有一個 bubble，可以變寬讓使用者好讀
+  const maxChars = big ? 32 : 16;
+  const fullLines = wrapText(fullText, maxChars);
+  const lh = big ? 16 : 14;
+  const padX = 10, padY = 8;
+  const charW = big ? 13 : 11;
+  const bw = Math.max(60, Math.max(...fullLines.map(l => l.length)) * charW + padX * 2);
+  const bh = fullLines.length * lh + padY * 2;
+  const cx = ax + 32;
+  let bx = cx - bw / 2;
+  bx = Math.max(8, Math.min(officeSvg.viewBox.baseVal.width - bw - 8, bx));
+  const by = ay - bh - 10;
+
+  const rect = bubble.querySelector('rect');
+  rect.setAttribute('x', bx); rect.setAttribute('y', by);
+  rect.setAttribute('width', bw); rect.setAttribute('height', bh);
+
+  const tail = bubble.querySelector('polygon');
+  const tx = cx, ty = by + bh;
+  tail.setAttribute('points', `${tx - 5},${ty - 1} ${tx + 5},${ty - 1} ${tx},${ty + 7}`);
+
+  // 打字機進度
+  let displayText = fullText;
+  if (typeOpts && typeOpts.now !== undefined && typeOpts.eventT !== undefined && typeOpts.eventDur > 0) {
+    const elapsed = typeOpts.now - typeOpts.eventT;
+    const typeDur = typeOpts.eventDur * 0.85;
+    const progress = Math.max(0, Math.min(1, elapsed / typeDur));
+    const charCount = Math.floor(progress * fullText.length);
+    displayText = fullText.substring(0, charCount);
+  }
+  const displayLines = wrapText(displayText, maxChars);
+
+  const textEl = bubble.querySelector('text');
+  textEl.innerHTML = '';
+  displayLines.forEach((line, i) => {
+    const tspan = svgEl('tspan', { x: bx + padX, y: by + padY + (i + 1) * lh - 4 });
+    tspan.textContent = line;
+    textEl.appendChild(tspan);
+  });
+  // 閃爍游標
+  if (typeOpts && displayText.length < fullText.length && displayLines.length > 0) {
+    const lastLine = displayLines[displayLines.length - 1];
+    const cursorX = bx + padX + lastLine.length * charW;
+    const cursorY = by + padY + displayLines.length * lh - 4;
+    const blink = (Math.floor(typeOpts.now * 2) % 2 === 0);
+    if (blink) {
+      const cursor = svgEl('tspan', { x: cursorX, y: cursorY, fill: '#1a202c', 'font-weight': 700 });
+      cursor.textContent = '|';
+      textEl.appendChild(cursor);
+    }
+  }
+
+  bubble.setAttribute('opacity', '1');
+}
+
+function hideBubble(actor) {
+  const bubble = document.getElementById(`bubble-${actor}`);
+  if (bubble) bubble.setAttribute('opacity', '0');
+}
+
+function hideAllBubbles() {
+  ALL_ACTORS.forEach(a => hideBubble(a));
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Arrow indicator (R3 指人)
+// ═══════════════════════════════════════════════════════════════════════
+
+function showArrow(fromActor, toActor) {
+  const id = `arrow-${fromActor}`;
+  let arrow = document.getElementById(id);
+  if (!arrow) {
+    arrow = svgEl('g', { id, class: 'point-arrow' });
+    arrow.appendChild(svgEl('text', {
+      fill: '#dc2626',
+      'font-size': 18,
+      'font-weight': 900,
+      'text-anchor': 'middle',
+    }));
+    overlayLayer.appendChild(arrow);
+  }
+  const fromWrap = document.querySelector(`.character-wrap[data-actor="${fromActor}"]`);
+  const toWrap = document.querySelector(`.character-wrap[data-actor="${toActor}"]`);
+  if (!fromWrap || !toWrap) return;
+  const fm = fromWrap.getAttribute('transform').match(/translate\(([\d.-]+),\s*([\d.-]+)\)/);
+  const tm = toWrap.getAttribute('transform').match(/translate\(([\d.-]+),\s*([\d.-]+)\)/);
+  if (!fm || !tm) return;
+  const fx = parseFloat(fm[1]) + 32, fy = parseFloat(fm[2]) + 20;
+  const tx = parseFloat(tm[1]) + 32, ty = parseFloat(tm[2]) + 20;
+  const mx = (fx + tx) / 2, my = (fy + ty) / 2 - 12;
+  const txt = arrow.querySelector('text');
+  txt.setAttribute('x', mx);
+  txt.setAttribute('y', my);
+  txt.textContent = tx > fx ? '⇨' : '⇦';
+  arrow.setAttribute('opacity', '1');
+}
+
+function hideArrow(actor) {
+  const a = document.getElementById(`arrow-${actor}`);
+  if (a) a.setAttribute('opacity', '0');
+}
+
+function hideAllArrows() {
+  ALL_ACTORS.forEach(a => hideArrow(a));
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Animation engine
+// ═══════════════════════════════════════════════════════════════════════
+
+let playheadTime = 0;
+let playing = false;
+let speed = 1;
+let lastFrameTime = performance.now();
+
+function easeInOut(t) {
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
+
+function setActorState(actor, stateClass) {
+  const wrap = document.querySelector(`.character-wrap[data-actor="${actor}"]`);
+  if (!wrap) return;
+  wrap.classList.remove('idle', 'speaking', 'walking', 'reading', 'pointing', 'listening');
+  wrap.classList.add(stateClass);
+}
+
+function setActorPosition(actor, x, y) {
+  const wrap = document.querySelector(`.character-wrap[data-actor="${actor}"]`);
+  if (!wrap) return;
+  wrap.setAttribute('transform', `translate(${x}, ${y})`);
+  wrap.style.setProperty('--cx', `${x}px`);
+  wrap.style.setProperty('--cy', `${y}px`);
+}
+
+function applyEventState(actor, ev, t) {
+  const typeOpts = { now: t, eventT: ev.t, eventDur: ev.dur };
+  if (ev.type === 'speak') {
+    setActorState(actor, 'speaking');
+    showBubble(actor, ev.text, false, typeOpts);
+  } else if (ev.type === 'speak-big') {
+    setActorState(actor, 'speaking');
+    showBubble(actor, ev.text, true, typeOpts);
+  } else if (ev.type === 'walk') {
+    setActorState(actor, 'walking');
+    const p = Math.max(0, Math.min(1, (t - ev.t) / ev.dur));
+    const k = easeInOut(p);
+    const x = ev.fromX + (ev.tx - ev.fromX) * k;
+    const y = ev.fromY + (ev.ty - ev.fromY) * k;
+    setActorPosition(actor, x, y);
+    hideBubble(actor);
+  } else if (ev.type === 'read') {
+    setActorState(actor, 'reading');
+    hideBubble(actor);
+  } else if (ev.type === 'point') {
+    setActorState(actor, 'pointing');
+    showBubble(actor, ev.text, false, typeOpts);
+    if (ev.toActor) showArrow(actor, ev.toActor);
+  } else if (ev.type === 'listen') {
+    setActorState(actor, 'listening');
+    hideBubble(actor);
+  }
+}
+
+function applyIdleState(actor) {
+  setActorState(actor, 'idle');
+  hideBubble(actor);
+  hideArrow(actor);
+}
+
+function updateScene(t) {
+  for (const actor of ALL_ACTORS) {
+    const events = eventsByActor[actor] || [];
+    const active = events.find(e => t >= e.t && t < e.t + e.dur);
+    if (active) {
+      applyEventState(actor, active, t);
+    } else {
+      applyIdleState(actor);
+    }
+  }
+  // 清掉沒在 pointing 的 arrow
+  if (t < 14.5 || t > 18) hideAllArrows();
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// UI: 時間 / round indicator / Roster highlight
+// ═══════════════════════════════════════════════════════════════════════
+
+const timeDisplay = document.getElementById('time-display');
+const roundLabel = document.getElementById('round-label');
+const roundTrack = document.getElementById('round-track');
+
+// 初始化 round segments
+for (const r of ROUNDS) {
+  const seg = document.createElement('div');
+  seg.className = 'round-segment';
+  seg.style.flex = `${r.end - r.start}`;
+  seg.style.background = r.color;
+  seg.dataset.start = r.start;
+  seg.dataset.end = r.end;
+  seg.title = r.name;
+  roundTrack.appendChild(seg);
+}
+
+function updateUI(t) {
+  timeDisplay.textContent = `${t.toFixed(1)}s / ${TOTAL_DURATION.toFixed(1)}s`;
+  const round = ROUNDS.find(r => t >= r.start && t < r.end);
+  if (round) {
+    roundLabel.textContent = round.name;
+  } else if (t >= TOTAL_DURATION) {
+    roundLabel.textContent = '完成';
+  } else {
+    roundLabel.textContent = '準備中';
+  }
+  // segments
+  roundTrack.querySelectorAll('.round-segment').forEach(seg => {
+    const s = parseFloat(seg.dataset.start), e = parseFloat(seg.dataset.end);
+    seg.classList.toggle('active', t >= s && t < e);
+  });
+  // roster active
+  for (const c of CHARACTERS) {
+    const row = document.querySelector(`.roster-row[data-actor="${c.id}"]`);
+    if (!row) continue;
+    const evs = eventsByActor[c.id] || [];
+    const active = evs.find(e => t >= e.t && t < e.t + e.dur && e.type !== 'walk' && e.type !== 'listen');
+    row.classList.toggle('active', !!active);
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Frame loop
+// ═══════════════════════════════════════════════════════════════════════
+
+function tick(now) {
+  const dt = (now - lastFrameTime) / 1000;
+  lastFrameTime = now;
+  if (playing) {
+    playheadTime += dt * speed;
+    if (playheadTime >= TOTAL_DURATION) {
+      playheadTime = TOTAL_DURATION;
+      playing = false;
+      document.getElementById('btn-play').textContent = '▶ Play';
+    }
+  }
+  updateScene(playheadTime);
+  updateUI(playheadTime);
+  requestAnimationFrame(tick);
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Controls
+// ═══════════════════════════════════════════════════════════════════════
+
+document.getElementById('btn-play').addEventListener('click', () => {
+  if (playheadTime >= TOTAL_DURATION) playheadTime = 0;
+  playing = !playing;
+  document.getElementById('btn-play').textContent = playing ? '⏸ Pause' : '▶ Play';
+});
+
+document.getElementById('btn-restart').addEventListener('click', () => {
+  playheadTime = 0;
+  hideAllBubbles();
+  hideAllArrows();
+  // 角色回原位
+  ADVISOR_POSITIONS.forEach(p => setActorPosition(p.id, p.x, p.y));
+  setActorPosition('chairman', CHAIRMAN_POSITION.x, CHAIRMAN_POSITION.y);
+});
+
+document.getElementById('speed').addEventListener('change', e => {
+  speed = parseFloat(e.target.value);
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Roster 側欄
+// ═══════════════════════════════════════════════════════════════════════
+
+const ROSTER_COLORS = {
+  contrarian: '#94a3b8',
+  'first-principles': '#cbd5e0',
+  expansionist: '#c53030',
+  outsider: '#ecc94b',
+  executor: '#dd6b20',
+  chairman: '#d4a017',
+};
+
+const rosterEl = document.getElementById('roster');
+for (const c of CHARACTERS) {
+  const row = document.createElement('div');
+  row.className = 'roster-row';
+  row.dataset.actor = c.id;
+  row.innerHTML = `
+    <span class="roster-dot" style="background:${ROSTER_COLORS[c.id]}"></span>
+    <div>
+      <div class="roster-name">${c.name}</div>
+      <div class="roster-tag">${c.tagline}</div>
+    </div>
+  `;
+  rosterEl.appendChild(row);
+}
+
+// 開始 tick
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

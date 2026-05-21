@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>Council Office — M2.A Layout JSON 驅動</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang TC', sans-serif;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 24px 24px 80px;
+    line-height: 1.5;
+  }
+  header {
+    text-align: center;
+    max-width: 1180px;
+    margin: 0 auto 16px;
+  }
+  header h1 { font-size: 24px; font-weight: 700; margin-bottom: 8px; }
+  header p { color: #94a3b8; font-size: 14px; }
+  .checkpoint-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    background: #059669;
+    color: #d1fae5;
+    padding: 3px 10px;
+    border-radius: 100px;
+    margin-bottom: 12px;
+  }
+
+  main {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 1fr 280px;
+    gap: 18px;
+  }
+
+  #office {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 12px;
+  }
+  #office svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    border-radius: 8px;
+  }
+
+  aside {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 16px;
+    height: fit-content;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  aside h2 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #94a3b8;
+    margin-bottom: 10px;
+  }
+  .meta-block {
+    border-bottom: 1px solid #334155;
+    padding-bottom: 12px;
+  }
+  .meta-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    padding: 2px 0;
+  }
+  .meta-row .key { color: #94a3b8; }
+  .meta-row .val { color: #f1f5f9; font-family: ui-monospace, monospace; }
+
+  .count-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    font-size: 12px;
+  }
+  .count-row {
+    display: flex;
+    justify-content: space-between;
+  }
+  .count-row .key { color: #94a3b8; }
+  .count-row .val { color: #f1f5f9; font-weight: 600; font-family: ui-monospace, monospace; }
+
+  #json-preview {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 10px;
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+    color: #94a3b8;
+    max-height: 200px;
+    overflow: auto;
+    white-space: pre;
+    line-height: 1.4;
+  }
+
+  .download-btn {
+    background: #1e40af;
+    color: #f1f5f9;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: inherit;
+    font-weight: 600;
+  }
+  .download-btn:hover { background: #2563eb; }
+
+  /* Idle 動畫 */
+  .character-wrap {
+    animation: idle-bob 2.4s ease-in-out infinite;
+  }
+  @keyframes idle-bob {
+    0%, 100% { transform: translate(var(--cx), var(--cy)); }
+    50% { transform: translate(var(--cx), calc(var(--cy) - 2px)); }
+  }
+
+  footer {
+    text-align: center;
+    margin-top: 32px;
+    font-size: 12px;
+    color: #64748b;
+  }
+  footer code { background: #1e293b; padding: 1px 6px; border-radius: 4px; font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="checkpoint-tag">M2 · Checkpoint A</div>
+  <h1>Council Office — Layout JSON 驅動的場景</h1>
+  <p>整個場景現在從 <code>LAYOUT_DEFAULT</code> 動態渲染 · 角色從 desk.assignedTo 推位置</p>
+</header>
+
+<main>
+  <div id="office">
+    <svg viewBox="0 0 768 480" id="office-svg" shape-rendering="crispEdges"></svg>
+  </div>
+
+  <aside>
+    <div class="meta-block">
+      <h2>Layout Meta</h2>
+      <div id="meta-list"></div>
+    </div>
+
+    <div class="meta-block">
+      <h2>家具 Count</h2>
+      <div class="count-grid" id="count-list"></div>
+    </div>
+
+    <div>
+      <h2>Layout JSON 預覽</h2>
+      <pre id="json-preview"></pre>
+      <div style="margin-top: 10px;">
+        <button class="download-btn" id="btn-download">📥 下載 layout.json</button>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  下一階段 M2.B：加入 Edit 模式 · 拖放家具 · localStorage 儲存 · 匯入匯出 · <code>chamber-m2b.html</code>
+</footer>
+
+<script src="characters.js"></script>
+<script src="scene.js"></script>
+<script src="default-layout.js"></script>
+<script src="default-timeline.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// 渲染場景
+// ═══════════════════════════════════════════════════════════════════════
+
+const officeSvg = document.getElementById('office-svg');
+const LAYOUT = LAYOUT_DEFAULT;
+
+// 從 layout 設定 viewBox
+if (LAYOUT.viewBox) {
+  officeSvg.setAttribute('viewBox', LAYOUT.viewBox.join(' '));
+}
+
+// 渲染場景（地板 / 牆 / 家具）
+renderLayout(officeSvg, LAYOUT);
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 角色置位（從 layout.assignedTo + timeline.actors 推位置）
+// ═══════════════════════════════════════════════════════════════════════
+
+// 建立 actorId → desk 對照（從 layout 找 desk 指派）
+const deskByActor = {};
+for (const f of LAYOUT.furniture) {
+  if (f.type === 'desk' && f.assignedTo) {
+    deskByActor[f.assignedTo] = f;
+  }
+}
+
+// 角色站位 = 自己 desk 下方
+const STAND_OFFSET_Y = 56;  // desk 高 40 + 角色頭頂 16
+
+const characterLayer = svgEl('g', { id: 'characters' });
+officeSvg.appendChild(characterLayer);
+
+function placeCharacter(id, x, y) {
+  const wrap = svgEl('g', {
+    class: 'character-wrap',
+    'data-actor': id,
+    transform: `translate(${x}, ${y})`,
+  });
+  wrap.style.setProperty('--cx', `${x}px`);
+  wrap.style.setProperty('--cy', `${y}px`);
+  const def = CHARACTERS.find(c => c.id === id);
+  if (def) wrap.appendChild(def.build());
+  characterLayer.appendChild(wrap);
+}
+
+// 5 個 advisor 站在自己 desk 旁（取 timeline.actors 找 advisor type）
+for (const actor of TIMELINE_DEFAULT.actors) {
+  if (actor.type === 'advisor') {
+    const desk = deskByActor[actor.id];
+    if (desk) {
+      // 站在 desk 下方
+      placeCharacter(actor.id, desk.x + 16, desk.y + STAND_OFFSET_Y);
+    } else {
+      // 沒指派 desk 用 timeline 的 spawn 位置 fallback
+      placeCharacter(actor.id, actor.spawn.x, actor.spawn.y);
+    }
+  } else if (actor.type === 'chairman') {
+    placeCharacter(actor.id, actor.spawn.x, actor.spawn.y);
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 側欄 — Layout meta + 家具 count + JSON preview
+// ═══════════════════════════════════════════════════════════════════════
+
+const metaList = document.getElementById('meta-list');
+const metaRows = [
+  ['Name', LAYOUT.meta.name],
+  ['Author', LAYOUT.meta.author],
+  ['Version', LAYOUT.version],
+  ['ViewBox', LAYOUT.viewBox.join(' × ')],
+  ['Tile', `${LAYOUT.tileSize}px`],
+  ['Floor', LAYOUT.background.floor],
+  ['Walls', LAYOUT.background.walls],
+];
+for (const [k, v] of metaRows) {
+  const row = document.createElement('div');
+  row.className = 'meta-row';
+  row.innerHTML = `<span class="key">${k}</span><span class="val">${v}</span>`;
+  metaList.appendChild(row);
+}
+
+// 家具 count
+const countList = document.getElementById('count-list');
+const counts = {};
+for (const f of LAYOUT.furniture) {
+  counts[f.type] = (counts[f.type] || 0) + 1;
+}
+for (const [type, n] of Object.entries(counts).sort()) {
+  const row = document.createElement('div');
+  row.className = 'count-row';
+  row.innerHTML = `<span class="key">${type}</span><span class="val">${n}</span>`;
+  countList.appendChild(row);
+}
+
+// JSON preview
+document.getElementById('json-preview').textContent = JSON.stringify(LAYOUT, null, 2);
+
+// 下載按鈕
+document.getElementById('btn-download').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(LAYOUT, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'layout.json';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+</script>
+</body>
+</html>

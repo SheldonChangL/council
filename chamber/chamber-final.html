@@ -1,0 +1,1809 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>Council Chamber</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang TC', sans-serif;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 16px;
+    line-height: 1.5;
+    user-select: none;
+  }
+  header { max-width: 1400px; margin: 0 auto 14px; text-align: center; }
+  header h1 { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+  header p { color: #94a3b8; font-size: 13px; }
+  .checkpoint-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    background: #4f46e5;
+    color: #e0e7ff;
+    padding: 3px 10px;
+    border-radius: 100px;
+    margin-bottom: 10px;
+  }
+
+  /* Tab switcher */
+  #tabs {
+    max-width: 1400px;
+    margin: 0 auto 12px;
+    display: flex;
+    gap: 6px;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 4px;
+  }
+  .tab-btn {
+    flex: 1;
+    background: transparent;
+    color: #94a3b8;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 8px 14px;
+    font-size: 14px;
+    cursor: pointer;
+    font-family: inherit;
+    font-weight: 600;
+  }
+  .tab-btn:hover { color: #cbd5e0; }
+  .tab-btn.active {
+    background: #334155;
+    color: #f1f5f9;
+    border-color: #475569;
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* === 議題輸入框 === */
+  #question-bar {
+    max-width: 1400px;
+    margin: 0 auto 12px;
+    background: linear-gradient(135deg, #1e293b 0%, #1e2435 100%);
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 14px 18px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  #question-input {
+    flex: 1;
+    background: #0f172a;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 9px 12px;
+    font-size: 14px;
+    font-family: inherit;
+  }
+  #question-input:focus { outline: 2px solid #4f46e5; outline-offset: -1px; }
+  #btn-send {
+    background: linear-gradient(135deg, #4f46e5, #6366f1);
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 9px 16px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  #btn-send:hover { background: linear-gradient(135deg, #4338ca, #4f46e5); }
+  #btn-send:disabled { opacity: 0.4; cursor: not-allowed; }
+  #connection-status {
+    font-size: 11px;
+    color: #94a3b8;
+    font-family: ui-monospace, monospace;
+  }
+  #connection-status.connected { color: #34d399; }
+  #connection-status.connecting { color: #fbbf24; }
+  #connection-status.error { color: #f87171; }
+
+  /* === Watch tab — 控制列 === */
+  #watch-controls {
+    max-width: 1400px;
+    margin: 0 auto 12px;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  #watch-controls button {
+    background: #334155;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  #watch-controls button:hover { background: #475569; }
+  #watch-controls button.primary { background: #1e40af; border-color: #2563eb; }
+  #watch-controls button.primary:hover { background: #2563eb; }
+  #watch-controls select {
+    background: #0f172a;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+  #time-display {
+    font-family: ui-monospace, monospace;
+    font-size: 13px;
+    color: #94a3b8;
+    min-width: 110px;
+  }
+  #round-indicator { flex: 1; min-width: 240px; }
+  .round-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #f1f5f9;
+    margin-bottom: 5px;
+  }
+  .round-progress-track {
+    height: 7px;
+    background: #0f172a;
+    border-radius: 100px;
+    overflow: hidden;
+    display: flex;
+  }
+  .round-segment {
+    height: 100%;
+    border-right: 1px solid #1e293b;
+    opacity: 0.35;
+  }
+  .round-segment.active { opacity: 1; }
+
+  /* === Watch tab — 主體 === */
+  #watch-main {
+    max-width: 1400px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 1fr 240px;
+    gap: 14px;
+  }
+  #office-watch {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 10px;
+  }
+  #office-watch svg, #office-edit svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    border-radius: 8px;
+  }
+  aside.roster, aside.props, aside.lib {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 14px;
+    height: fit-content;
+  }
+  aside h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #94a3b8;
+    margin-bottom: 10px;
+    font-weight: 700;
+  }
+  aside h3 {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #64748b;
+    margin: 10px 0 6px;
+    font-weight: 600;
+  }
+  .roster-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 0; border-bottom: 1px solid #334155;
+    font-size: 13px;
+    transition: background 0.15s;
+    border-radius: 4px;
+  }
+  .roster-row.active { background: #334155; padding-left: 6px; padding-right: 6px; }
+  .roster-row:last-child { border-bottom: none; }
+  .roster-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .roster-name { font-weight: 600; color: #f1f5f9; }
+  .roster-tag { font-size: 11px; color: #94a3b8; }
+
+  /* === Edit tab === */
+  #edit-toolbar {
+    max-width: 1400px;
+    margin: 0 auto 12px;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #edit-toolbar button {
+    background: #334155;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  #edit-toolbar button:hover:not(:disabled) { background: #475569; }
+  #edit-toolbar button:disabled { opacity: 0.4; cursor: not-allowed; }
+  #edit-toolbar button.danger { background: #7c2d12; border-color: #c2410c; }
+  #edit-toolbar button.danger:hover { background: #c2410c; }
+  #edit-toolbar #layout-name {
+    background: #0f172a;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 13px;
+    font-family: inherit;
+    min-width: 180px;
+  }
+  #edit-toolbar .spacer { flex: 1; }
+
+  #edit-main {
+    max-width: 1400px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 200px 1fr 260px;
+    gap: 12px;
+  }
+  #office-edit {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 10px;
+  }
+
+  /* 家具庫 */
+  .furniture-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .furniture-item {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 6px 4px;
+    text-align: center;
+    cursor: grab;
+    transition: all 0.1s;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .furniture-item:hover {
+    border-color: #1e40af;
+    background: #1e2435;
+  }
+  .furniture-item:active { cursor: grabbing; }
+  .furniture-item svg { image-rendering: pixelated; }
+  .furniture-item .item-label { font-size: 10px; color: #cbd5e0; font-weight: 600; }
+
+  body.dragging-furniture { cursor: grabbing !important; }
+  body.dragging-furniture * { cursor: grabbing !important; }
+
+  /* 編輯時的家具選取 */
+  #tab-edit .furniture.selected {
+    outline: 2px dashed #fbbf24;
+    outline-offset: 2px;
+  }
+  #tab-edit #office-edit svg { cursor: crosshair; }
+  #tab-edit .furniture { cursor: pointer; }
+  #tab-watch .furniture { pointer-events: none; }
+
+  /* 屬性面板 */
+  .prop-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid #334155;
+    font-size: 12px;
+  }
+  .prop-row:last-child { border-bottom: none; }
+  .prop-row .key { color: #94a3b8; }
+  .prop-row .val { color: #f1f5f9; font-family: ui-monospace, monospace; font-size: 11px; }
+  .prop-row select {
+    background: #0f172a; color: #e2e8f0;
+    border: 1px solid #475569; border-radius: 4px;
+    padding: 4px 8px; font-size: 11px; cursor: pointer;
+  }
+  .prop-rotate { display: flex; gap: 4px; align-items: center; }
+  .prop-rotate button {
+    background: #0f172a; color: #e2e8f0;
+    border: 1px solid #475569; border-radius: 4px;
+    padding: 4px 8px; font-size: 12px; cursor: pointer;
+  }
+  .prop-actions {
+    display: flex; gap: 6px; margin-top: 10px;
+  }
+  .prop-actions button {
+    flex: 1;
+    background: #334155; color: #e2e8f0;
+    border: 1px solid #475569; border-radius: 6px;
+    padding: 6px; font-size: 12px; cursor: pointer;
+  }
+  .prop-actions button.danger { background: #7c2d12; border-color: #c2410c; }
+  .prop-actions button.danger:hover { background: #c2410c; }
+  .prop-actions button:hover { background: #475569; }
+  #empty-selection {
+    color: #64748b; font-size: 12px; font-style: italic;
+    text-align: center; padding: 20px 0;
+  }
+
+  /* === Watch tab — 角色動畫狀態 === */
+  .character-wrap { transition: opacity 0.3s; }
+  body.watching .character-wrap.idle {
+    animation: idle-bob 2.4s ease-in-out infinite;
+  }
+  body.watching .character-wrap.speaking {
+    animation: speaking-bob 0.5s ease-in-out infinite;
+  }
+  body.watching .character-wrap.walking {
+    animation: walk-bob 0.4s ease-in-out infinite;
+  }
+  body.watching .character-wrap.reading [data-character] {
+    transform: rotate(8deg);
+    transform-origin: 32px 80px;
+    transform-box: fill-box;
+  }
+  body.watching .character-wrap.pointing [data-character] {
+    transform: scale(1.05);
+    transform-origin: 32px 80px;
+    transform-box: fill-box;
+  }
+  body.watching .character-wrap.recovered::after {
+    /* 黃光暈 (用 outer halo) */
+    content: '';
+  }
+  body.watching .character-wrap.recovered [data-character] {
+    filter: drop-shadow(0 0 6px #fbbf24);
+  }
+  body.watching .character-wrap.fail [data-character] {
+    filter: grayscale(1) brightness(0.6);
+  }
+  body.editing .character-wrap { animation: idle-bob 2.4s ease-in-out infinite; }
+
+  @keyframes idle-bob {
+    0%, 100% { transform: translate(var(--cx), var(--cy)); }
+    50% { transform: translate(var(--cx), calc(var(--cy) - 2px)); }
+  }
+  @keyframes speaking-bob {
+    0%, 100% { transform: translate(var(--cx), var(--cy)); }
+    50% { transform: translate(var(--cx), calc(var(--cy) - 1px)); }
+  }
+  @keyframes walk-bob {
+    0%, 100% { transform: translate(var(--cx), var(--cy)); }
+    50% { transform: translate(var(--cx), calc(var(--cy) - 3px)); }
+  }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #1e293b;
+    color: #f1f5f9;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 10px 18px;
+    font-size: 13px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s;
+    z-index: 9999;
+  }
+  #toast.show { opacity: 1; }
+
+  footer {
+    text-align: center;
+    margin-top: 32px;
+    font-size: 12px;
+    color: #64748b;
+  }
+  footer code { background: #1e293b; padding: 1px 6px; border-radius: 4px; font-size: 11px; }
+</style>
+</head>
+<body class="watching">
+
+<header>
+  <div class="checkpoint-tag">M3 · Final Chamber</div>
+  <h1>Council Chamber</h1>
+  <p>議題 → council 討論 → pixel 動畫即時看戲 · 自訂辦公室</p>
+</header>
+
+<!-- Tab switcher -->
+<div id="tabs">
+  <button class="tab-btn active" data-tab="watch">🎬 Watch</button>
+  <button class="tab-btn" data-tab="edit">✏️ Edit Office</button>
+</div>
+
+<!-- 議題輸入框（只在 Watch 顯示）-->
+<div id="question-bar">
+  <input type="text" id="question-input" placeholder="把議題交給 Council，例如：「要不要做訂閱制？」">
+  <button id="btn-send">🚀 Send to Council</button>
+  <button id="btn-load-timeline" title="載入 council 跑完的 timeline.json 回放">📂 Load Replay</button>
+  <input type="file" id="timeline-file" accept=".json" hidden>
+  <span id="connection-status">⚪ idle</span>
+</div>
+
+<!-- Watch tab -->
+<section id="tab-watch" class="tab-panel active">
+  <div id="watch-controls">
+    <button id="btn-play" class="primary">▶ Play</button>
+    <button id="btn-restart">⟲</button>
+    <select id="speed">
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+    </select>
+    <div id="time-display">0.0s / 0.0s</div>
+    <div id="round-indicator">
+      <div class="round-label" id="round-label">尚未載入 timeline</div>
+      <div class="round-progress-track" id="round-track"></div>
+    </div>
+  </div>
+
+  <div id="watch-main">
+    <div id="office-watch">
+      <svg viewBox="0 0 768 480" id="office-svg" shape-rendering="crispEdges"></svg>
+    </div>
+    <aside class="roster">
+      <h2>Roster</h2>
+      <div id="roster"></div>
+    </aside>
+  </div>
+</section>
+
+<!-- Edit tab -->
+<section id="tab-edit" class="tab-panel">
+  <div id="edit-toolbar">
+    <input type="text" id="layout-name" placeholder="Layout name">
+    <span class="spacer"></span>
+    <button id="btn-undo" disabled>↶ Undo</button>
+    <button id="btn-redo" disabled>↷ Redo</button>
+    <button id="btn-import">📂 Import</button>
+    <button id="btn-export">📥 Export</button>
+    <button id="btn-reset" class="danger">🗑 Reset</button>
+    <input type="file" id="layout-file" accept=".json" hidden>
+  </div>
+
+  <div id="edit-main">
+    <aside class="lib">
+      <h2>家具庫</h2>
+      <p style="font-size:11px;color:#94a3b8;margin-bottom:10px;">拖到場景</p>
+      <h3>工位</h3>
+      <div class="furniture-grid">
+        <div class="furniture-item" data-type="desk"><span class="preview"></span><span class="item-label">Desk</span></div>
+        <div class="furniture-item" data-type="chair"><span class="preview"></span><span class="item-label">Chair</span></div>
+        <div class="furniture-item" data-type="chairman-desk"><span class="preview"></span><span class="item-label">CH Desk</span></div>
+        <div class="furniture-item" data-type="chairman-chair"><span class="preview"></span><span class="item-label">CH Chair</span></div>
+      </div>
+      <h3>配件</h3>
+      <div class="furniture-grid">
+        <div class="furniture-item" data-type="bookshelf"><span class="preview"></span><span class="item-label">書櫃</span></div>
+        <div class="furniture-item" data-type="whiteboard"><span class="preview"></span><span class="item-label">白板</span></div>
+        <div class="furniture-item" data-type="plant"><span class="preview"></span><span class="item-label">植物</span></div>
+        <div class="furniture-item" data-type="coffee"><span class="preview"></span><span class="item-label">咖啡機</span></div>
+      </div>
+      <h3>裝飾</h3>
+      <div class="furniture-grid">
+        <div class="furniture-item" data-type="lamp"><span class="preview"></span><span class="item-label">燈</span></div>
+        <div class="furniture-item" data-type="poster"><span class="preview"></span><span class="item-label">海報</span></div>
+        <div class="furniture-item" data-type="carpet"><span class="preview"></span><span class="item-label">地毯</span></div>
+      </div>
+    </aside>
+
+    <div id="office-edit">
+      <!-- 共用同一個 SVG (id="office-svg") -->
+    </div>
+
+    <aside class="props">
+      <h2>選取屬性</h2>
+      <div id="empty-selection">未選取任何家具<br><span style="font-size:10px">點擊家具開始編輯</span></div>
+      <div id="properties-form" hidden>
+        <div class="prop-row">
+          <span class="key">類型</span>
+          <span class="val" id="prop-type">-</span>
+        </div>
+        <div class="prop-row">
+          <span class="key">位置</span>
+          <span class="val" id="prop-pos">-</span>
+        </div>
+        <div class="prop-row">
+          <span class="key">旋轉</span>
+          <div class="prop-rotate">
+            <button id="btn-rotate-left">↺</button>
+            <span class="val" id="prop-rotation">0°</span>
+            <button id="btn-rotate-right">↻</button>
+          </div>
+        </div>
+        <div class="prop-row" id="assign-row">
+          <span class="key">指派給</span>
+          <select id="prop-assign"><option value="">(無)</option></select>
+        </div>
+        <div class="prop-actions">
+          <button id="btn-duplicate">🗐 複製</button>
+          <button id="btn-delete" class="danger">🗑 刪除</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<div id="toast"></div>
+
+<footer>
+  <code>chamber-final.html</code> · Watch 模式可看 timeline 重播 · Edit 模式可佈置辦公室 · 議題輸入需 M3.B SSE
+</footer>
+
+<script src="characters.js"></script>
+<script src="scene.js"></script>
+<script src="default-layout.js"></script>
+<script src="default-timeline.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// 狀態
+// ═══════════════════════════════════════════════════════════════════════
+
+const STORAGE_KEY = 'council-office-layout';
+const officeSvg = document.getElementById('office-svg');
+
+const state = {
+  layout: loadLayout(),
+  timeline: TIMELINE_DEFAULT,
+  activeTab: 'watch',
+  // Edit state
+  selectedId: null,
+  history: [],
+  future: [],
+  // Watch state
+  playheadTime: 0,
+  playing: false,
+  speed: 1,
+  // SSE state
+  sse: null,
+};
+
+const MAX_HISTORY = 50;
+
+function loadLayout() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) { /* ignore */ }
+  return JSON.parse(JSON.stringify(LAYOUT_DEFAULT));
+}
+
+function saveLayout() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.layout)); } catch (e) {}
+}
+
+function snapshotForUndo() {
+  state.history.push(JSON.stringify(state.layout));
+  if (state.history.length > MAX_HISTORY) state.history.shift();
+  state.future = [];
+  updateUndoRedoButtons();
+}
+
+function undo() {
+  if (state.history.length === 0) return;
+  state.future.push(JSON.stringify(state.layout));
+  state.layout = JSON.parse(state.history.pop());
+  state.selectedId = null;
+  renderAll();
+  saveLayout();
+  updateUndoRedoButtons();
+}
+
+function redo() {
+  if (state.future.length === 0) return;
+  state.history.push(JSON.stringify(state.layout));
+  state.layout = JSON.parse(state.future.pop());
+  state.selectedId = null;
+  renderAll();
+  saveLayout();
+  updateUndoRedoButtons();
+}
+
+function updateUndoRedoButtons() {
+  document.getElementById('btn-undo').disabled = state.history.length === 0;
+  document.getElementById('btn-redo').disabled = state.future.length === 0;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 場景渲染（共用：watch / edit 都用這個）
+// ═══════════════════════════════════════════════════════════════════════
+
+function renderAll() {
+  while (officeSvg.firstChild) officeSvg.removeChild(officeSvg.firstChild);
+  if (state.layout.viewBox) officeSvg.setAttribute('viewBox', state.layout.viewBox.join(' '));
+  renderLayout(officeSvg, state.layout);
+  placeCharacters();
+  hookFurnitureSelection();
+  updatePropertiesPanel();
+  document.getElementById('layout-name').value = state.layout.meta?.name || 'Untitled';
+
+  // Watch tab: SVG 要在 edit-main 還是 watch-main？視 activeTab 而定
+  moveOfficeSvgTo(state.activeTab);
+}
+
+function moveOfficeSvgTo(tab) {
+  const targetContainer = tab === 'watch'
+    ? document.getElementById('office-watch')
+    : document.getElementById('office-edit');
+  if (officeSvg.parentElement !== targetContainer) {
+    targetContainer.appendChild(officeSvg);
+  }
+}
+
+function placeCharacters() {
+  const layer = svgEl('g', { id: 'characters' });
+  officeSvg.appendChild(layer);
+
+  // 從 layout 找 desk 指派
+  const deskByActor = {};
+  for (const f of state.layout.furniture || []) {
+    if (f.type === 'desk' && f.assignedTo) deskByActor[f.assignedTo] = f;
+  }
+
+  for (const actor of state.timeline.actors) {
+    let x, y;
+    if (actor.type === 'advisor') {
+      const desk = deskByActor[actor.id];
+      if (desk) { x = desk.x + 16; y = desk.y + 56; }
+      else { x = actor.spawn.x; y = actor.spawn.y; }
+    } else {
+      x = actor.spawn.x; y = actor.spawn.y;
+    }
+    const wrap = svgEl('g', {
+      class: 'character-wrap idle',
+      'data-actor': actor.id,
+      transform: `translate(${x}, ${y})`,
+    });
+    wrap.style.setProperty('--cx', `${x}px`);
+    wrap.style.setProperty('--cy', `${y}px`);
+    const def = CHARACTERS.find(c => c.id === actor.id);
+    if (def) wrap.appendChild(def.build());
+    layer.appendChild(wrap);
+  }
+
+  // 在角色上方加 overlay layer (bubble + arrow)
+  const overlay = svgEl('g', { id: 'overlay' });
+  officeSvg.appendChild(overlay);
+}
+
+function hookFurnitureSelection() {
+  if (state.activeTab !== 'edit') return;
+  officeSvg.querySelectorAll('.furniture').forEach(g => {
+    g.addEventListener('click', e => {
+      e.stopPropagation();
+      selectFurniture(g.dataset.id);
+    });
+  });
+}
+
+officeSvg.addEventListener('click', e => {
+  if (state.activeTab !== 'edit') return;
+  if (e.target.closest('.furniture')) return;
+  selectFurniture(null);
+});
+
+function selectFurniture(id) {
+  state.selectedId = id;
+  officeSvg.querySelectorAll('.furniture').forEach(g => {
+    g.classList.toggle('selected', g.dataset.id === id);
+  });
+  updatePropertiesPanel();
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 屬性面板（Edit tab）
+// ═══════════════════════════════════════════════════════════════════════
+
+function updatePropertiesPanel() {
+  const empty = document.getElementById('empty-selection');
+  const form = document.getElementById('properties-form');
+  if (!state.selectedId) {
+    empty.style.display = 'block';
+    form.hidden = true;
+    return;
+  }
+  const f = state.layout.furniture.find(it => it.id === state.selectedId);
+  if (!f) { empty.style.display = 'block'; form.hidden = true; return; }
+  empty.style.display = 'none';
+  form.hidden = false;
+
+  document.getElementById('prop-type').textContent = f.type;
+  document.getElementById('prop-pos').textContent = `(${f.x}, ${f.y})`;
+  document.getElementById('prop-rotation').textContent = `${f.rotation || 0}°`;
+
+  const assignRow = document.getElementById('assign-row');
+  if (f.type === 'desk') {
+    assignRow.style.display = 'flex';
+    const sel = document.getElementById('prop-assign');
+    sel.innerHTML = '<option value="">(無)</option>';
+    for (const actor of state.timeline.actors) {
+      if (actor.type !== 'advisor') continue;
+      const opt = document.createElement('option');
+      opt.value = actor.id;
+      opt.textContent = actor.name;
+      if (f.assignedTo === actor.id) opt.selected = true;
+      sel.appendChild(opt);
+    }
+  } else {
+    assignRow.style.display = 'none';
+  }
+}
+
+document.getElementById('prop-assign').addEventListener('change', e => {
+  if (!state.selectedId) return;
+  const f = state.layout.furniture.find(it => it.id === state.selectedId);
+  if (!f) return;
+  snapshotForUndo();
+  if (e.target.value) {
+    for (const o of state.layout.furniture) {
+      if (o.type === 'desk' && o.id !== f.id && o.assignedTo === e.target.value) o.assignedTo = '';
+    }
+  }
+  f.assignedTo = e.target.value;
+  renderAll();
+  selectFurniture(f.id);
+  saveLayout();
+});
+
+document.getElementById('btn-rotate-left').addEventListener('click', () => rotateSelected(-90));
+document.getElementById('btn-rotate-right').addEventListener('click', () => rotateSelected(90));
+
+function rotateSelected(delta) {
+  if (!state.selectedId) return;
+  const f = state.layout.furniture.find(it => it.id === state.selectedId);
+  if (!f) return;
+  snapshotForUndo();
+  f.rotation = ((f.rotation || 0) + delta + 360) % 360;
+  renderAll();
+  selectFurniture(f.id);
+  saveLayout();
+}
+
+document.getElementById('btn-duplicate').addEventListener('click', () => {
+  if (!state.selectedId) return;
+  const f = state.layout.furniture.find(it => it.id === state.selectedId);
+  if (!f) return;
+  snapshotForUndo();
+  const newId = `${f.type}-${Date.now()}`;
+  state.layout.furniture.push({ ...f, id: newId, x: f.x + 32, y: f.y + 32, assignedTo: '' });
+  renderAll();
+  selectFurniture(newId);
+  saveLayout();
+  toast('已複製');
+});
+
+document.getElementById('btn-delete').addEventListener('click', () => {
+  if (!state.selectedId) return;
+  snapshotForUndo();
+  state.layout.furniture = state.layout.furniture.filter(f => f.id !== state.selectedId);
+  selectFurniture(null);
+  renderAll();
+  saveLayout();
+  toast('已刪除');
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 拖放（Edit tab）
+// ═══════════════════════════════════════════════════════════════════════
+
+let dragType = null;
+let dragGhost = null;
+
+function buildPreviewSvg(type) {
+  const size = FURNITURE_SIZES[type] || { w: 32, h: 32 };
+  const scale = Math.min(48 / size.w, 32 / size.h);
+  const svg = svgEl('svg', {
+    width: size.w * scale,
+    height: size.h * scale,
+    viewBox: `0 0 ${size.w} ${size.h}`,
+    'shape-rendering': 'crispEdges',
+  });
+  const renderer = FURNITURE_RENDERERS[type];
+  if (renderer) renderer(svg, 0, 0);
+  return svg;
+}
+
+document.querySelectorAll('.furniture-item').forEach(item => {
+  const type = item.dataset.type;
+  item.querySelector('.preview').appendChild(buildPreviewSvg(type));
+
+  item.addEventListener('mousedown', e => {
+    if (state.activeTab !== 'edit') return;
+    dragType = type;
+    dragGhost = document.createElement('div');
+    dragGhost.style.cssText = 'position:fixed;pointer-events:none;opacity:0.7;z-index:1000;';
+    dragGhost.appendChild(buildPreviewSvg(type));
+    document.body.appendChild(dragGhost);
+    document.body.classList.add('dragging-furniture');
+    moveGhost(e.clientX, e.clientY);
+    e.preventDefault();
+  });
+});
+
+document.addEventListener('mousemove', e => {
+  if (dragGhost) moveGhost(e.clientX, e.clientY);
+});
+
+document.addEventListener('mouseup', e => {
+  if (!dragType) return;
+  const officeRect = officeSvg.getBoundingClientRect();
+  if (e.clientX >= officeRect.left && e.clientX <= officeRect.right
+   && e.clientY >= officeRect.top && e.clientY <= officeRect.bottom) {
+    const vb = state.layout.viewBox;
+    const svgX = (e.clientX - officeRect.left) * (vb[2] / officeRect.width);
+    const svgY = (e.clientY - officeRect.top) * (vb[3] / officeRect.height);
+    const size = FURNITURE_SIZES[dragType] || { w: 32, h: 32 };
+    const x = Math.max(0, Math.min(vb[2] - size.w, Math.round((svgX - size.w / 2) / 16) * 16));
+    const y = Math.max(0, Math.min(vb[3] - size.h, Math.round((svgY - size.h / 2) / 16) * 16));
+    addFurniture(dragType, x, y);
+  }
+  if (dragGhost) document.body.removeChild(dragGhost);
+  document.body.classList.remove('dragging-furniture');
+  dragType = null;
+  dragGhost = null;
+});
+
+function moveGhost(cx, cy) {
+  if (!dragGhost) return;
+  dragGhost.style.left = `${cx - 24}px`;
+  dragGhost.style.top = `${cy - 16}px`;
+}
+
+function addFurniture(type, x, y) {
+  snapshotForUndo();
+  const newId = `${type}-${Date.now()}`;
+  state.layout.furniture.push({ id: newId, type, x, y });
+  renderAll();
+  selectFurniture(newId);
+  saveLayout();
+  toast(`已新增 ${type}`);
+}
+
+// 場景內拖移現有家具
+let moveDrag = null;
+officeSvg.addEventListener('mousedown', e => {
+  if (state.activeTab !== 'edit') return;
+  const f = e.target.closest('.furniture');
+  if (!f) return;
+  const fid = f.dataset.id;
+  const obj = state.layout.furniture.find(it => it.id === fid);
+  if (!obj) return;
+  const officeRect = officeSvg.getBoundingClientRect();
+  const vb = state.layout.viewBox;
+  const startSvgX = (e.clientX - officeRect.left) * (vb[2] / officeRect.width);
+  const startSvgY = (e.clientY - officeRect.top) * (vb[3] / officeRect.height);
+  moveDrag = { id: fid, startSvgX, startSvgY, origX: obj.x, origY: obj.y, moved: false };
+  e.preventDefault();
+});
+
+document.addEventListener('mousemove', e => {
+  if (!moveDrag) return;
+  const officeRect = officeSvg.getBoundingClientRect();
+  const vb = state.layout.viewBox;
+  const svgX = (e.clientX - officeRect.left) * (vb[2] / officeRect.width);
+  const svgY = (e.clientY - officeRect.top) * (vb[3] / officeRect.height);
+  const dx = svgX - moveDrag.startSvgX;
+  const dy = svgY - moveDrag.startSvgY;
+  if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+  const f = state.layout.furniture.find(it => it.id === moveDrag.id);
+  if (!f) return;
+  const size = FURNITURE_SIZES[f.type] || { w: 32, h: 32 };
+  const newX = Math.max(0, Math.min(vb[2] - size.w, Math.round((moveDrag.origX + dx) / 16) * 16));
+  const newY = Math.max(0, Math.min(vb[3] - size.h, Math.round((moveDrag.origY + dy) / 16) * 16));
+  if (newX !== f.x || newY !== f.y) {
+    if (!moveDrag.moved) { snapshotForUndo(); moveDrag.moved = true; }
+    f.x = newX; f.y = newY;
+    renderAll();
+    selectFurniture(f.id);
+  }
+});
+
+document.addEventListener('mouseup', () => {
+  if (moveDrag) {
+    if (moveDrag.moved) saveLayout();
+    moveDrag = null;
+  }
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Edit toolbar
+// ═══════════════════════════════════════════════════════════════════════
+
+document.getElementById('btn-undo').addEventListener('click', undo);
+document.getElementById('btn-redo').addEventListener('click', redo);
+
+document.getElementById('layout-name').addEventListener('change', e => {
+  if (!state.layout.meta) state.layout.meta = {};
+  state.layout.meta.name = e.target.value;
+  saveLayout();
+});
+
+document.getElementById('btn-export').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(state.layout, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${state.layout.meta?.name || 'layout'}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('已匯出');
+});
+
+document.getElementById('btn-import').addEventListener('click', () => {
+  document.getElementById('layout-file').click();
+});
+document.getElementById('layout-file').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (!parsed.furniture || !Array.isArray(parsed.furniture)) throw new Error('無效格式');
+    snapshotForUndo();
+    state.layout = parsed;
+    renderAll();
+    saveLayout();
+    toast('已匯入');
+  } catch (err) {
+    toast('匯入失敗：' + err.message);
+  }
+  e.target.value = '';
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  if (!confirm('確定要重置為預設 layout？')) return;
+  snapshotForUndo();
+  state.layout = JSON.parse(JSON.stringify(LAYOUT_DEFAULT));
+  selectFurniture(null);
+  renderAll();
+  saveLayout();
+  toast('已重置');
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Tab 切換
+// ═══════════════════════════════════════════════════════════════════════
+
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+function switchTab(tab) {
+  state.activeTab = tab;
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === tab);
+  });
+  document.querySelectorAll('.tab-panel').forEach(p => {
+    p.classList.toggle('active', p.id === `tab-${tab}`);
+  });
+  document.body.classList.toggle('watching', tab === 'watch');
+  document.body.classList.toggle('editing', tab === 'edit');
+  // 問題輸入框只在 watch 顯示
+  document.getElementById('question-bar').style.display = tab === 'watch' ? 'flex' : 'none';
+  moveOfficeSvgTo(tab);
+  // 切到 edit 時暫停動畫
+  if (tab === 'edit' && state.playing) togglePlay();
+  if (tab === 'edit') selectFurniture(null);
+  renderAll();
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Watch tab — 動畫引擎（從 c3 移植）
+// ═══════════════════════════════════════════════════════════════════════
+
+let EVENTS = [];
+let eventsByActor = {};
+let ALL_ACTORS = [];
+let TOTAL_DURATION = 0;
+let ROUNDS = [];
+
+function loadTimeline(timeline) {
+  state.timeline = timeline;
+  ROUNDS = timeline.rounds || [];
+  TOTAL_DURATION = timeline.duration || 0;
+  ALL_ACTORS = timeline.actors.map(a => a.id);
+  EVENTS = (timeline.events || []).map(e => ({
+    actor: e.actor, t: e.t, dur: e.dur, type: e.type,
+    ...(e.params || {}),
+  }));
+  preprocessTimeline(EVENTS);
+  eventsByActor = {};
+  for (const e of EVENTS) (eventsByActor[e.actor] ||= []).push(e);
+
+  // Reset playhead
+  state.playheadTime = 0;
+  state.playing = false;
+  document.getElementById('btn-play').textContent = '▶ Play';
+
+  // Round indicator
+  const track = document.getElementById('round-track');
+  track.innerHTML = '';
+  for (const r of ROUNDS) {
+    const seg = document.createElement('div');
+    seg.className = 'round-segment';
+    seg.style.flex = `${r.end - r.start}`;
+    seg.style.background = r.color;
+    seg.dataset.start = r.start;
+    seg.dataset.end = r.end;
+    seg.title = r.name;
+    track.appendChild(seg);
+  }
+
+  renderAll();
+}
+
+function preprocessTimeline(events) {
+  const byActor = {};
+  const actorById = {};
+  for (const a of state.timeline.actors) actorById[a.id] = a;
+  for (const e of events) (byActor[e.actor] ||= []).push(e);
+  for (const list of Object.values(byActor)) list.sort((a, b) => a.t - b.t);
+  for (const [actor, list] of Object.entries(byActor)) {
+    const spawn = actorById[actor]?.spawn || { x: 0, y: 0 };
+    let curX = spawn.x, curY = spawn.y;
+    for (const e of list) {
+      if (e.type === 'walk') {
+        e.fromX = curX; e.fromY = curY;
+        curX = e.tx; curY = e.ty;
+      }
+    }
+  }
+}
+
+function easeInOut(t) {
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
+
+function setActorState(actor, stateClass, extraClass = '') {
+  const wrap = document.querySelector(`.character-wrap[data-actor="${actor}"]`);
+  if (!wrap) return;
+  wrap.classList.remove('idle', 'speaking', 'walking', 'reading', 'pointing', 'listening', 'fail', 'recovered');
+  wrap.classList.add(stateClass);
+  if (extraClass) wrap.classList.add(extraClass);
+}
+
+function setActorPosition(actor, x, y) {
+  const wrap = document.querySelector(`.character-wrap[data-actor="${actor}"]`);
+  if (!wrap) return;
+  wrap.setAttribute('transform', `translate(${x}, ${y})`);
+  wrap.style.setProperty('--cx', `${x}px`);
+  wrap.style.setProperty('--cy', `${y}px`);
+}
+
+function wrapText(text, maxChars) {
+  const chars = [...text];
+  const lines = [];
+  let line = '';
+  for (const ch of chars) {
+    line += ch;
+    if (line.length >= maxChars) { lines.push(line); line = ''; }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function showBubble(actor, text, big = false, typeOpts = null) {
+  const overlay = officeSvg.querySelector('#overlay');
+  if (!overlay) return;
+  const id = `bubble-${actor}`;
+  let bubble = document.getElementById(id);
+  if (!bubble) {
+    bubble = svgEl('g', { id, class: 'speech-bubble' });
+    bubble.appendChild(svgEl('rect', { rx: 6, ry: 6, fill: '#f7fafc', stroke: '#1a202c', 'stroke-width': 1.5 }));
+    bubble.appendChild(svgEl('polygon', { fill: '#f7fafc', stroke: '#1a202c', 'stroke-width': 1.5 }));
+    bubble.appendChild(svgEl('text', { fill: '#1a202c', 'font-family': '-apple-system, sans-serif', 'font-size': big ? 13 : 11, 'font-weight': 600 }));
+    overlay.appendChild(bubble);
+  }
+
+  const wrap = document.querySelector(`.character-wrap[data-actor="${actor}"]`);
+  if (!wrap) return;
+  const trMatch = wrap.getAttribute('transform').match(/translate\(([\d.-]+),\s*([\d.-]+)\)/);
+  if (!trMatch) return;
+  const ax = parseFloat(trMatch[1]), ay = parseFloat(trMatch[2]);
+
+  const fullText = text || '';
+  // sequential 對話：一次只有一個 bubble，可以變寬讓使用者好讀
+  const maxChars = big ? 32 : 16;
+  const fullLines = wrapText(fullText, maxChars);
+  const lh = big ? 16 : 14;
+  const padX = 10, padY = 8;
+  const charW = big ? 13 : 11;
+  const bw = Math.max(60, Math.max(...fullLines.map(l => l.length)) * charW + padX * 2);
+  const bh = fullLines.length * lh + padY * 2;
+  const cx = ax + 32;
+  let bx = cx - bw / 2;
+  bx = Math.max(8, Math.min(officeSvg.viewBox.baseVal.width - bw - 8, bx));
+  const by = ay - bh - 10;
+
+  const rect = bubble.querySelector('rect');
+  rect.setAttribute('x', bx); rect.setAttribute('y', by);
+  rect.setAttribute('width', bw); rect.setAttribute('height', bh);
+
+  const tail = bubble.querySelector('polygon');
+  const tx = cx, ty = by + bh;
+  tail.setAttribute('points', `${tx - 5},${ty - 1} ${tx + 5},${ty - 1} ${tx},${ty + 7}`);
+
+  // 打字機進度：依 ev.t / ev.dur 計算
+  let displayText = fullText;
+  if (typeOpts && typeOpts.now !== undefined && typeOpts.eventT !== undefined && typeOpts.eventDur > 0) {
+    const elapsed = typeOpts.now - typeOpts.eventT;
+    const typeDur = typeOpts.eventDur * 0.85;  // 85% 內打完、留 15% 停留讓人讀
+    const progress = Math.max(0, Math.min(1, elapsed / typeDur));
+    const charCount = Math.floor(progress * fullText.length);
+    displayText = fullText.substring(0, charCount);
+  }
+  const displayLines = wrapText(displayText, maxChars);
+
+  const textEl = bubble.querySelector('text');
+  textEl.innerHTML = '';
+  displayLines.forEach((line, i) => {
+    const tspan = svgEl('tspan', { x: bx + padX, y: by + padY + (i + 1) * lh - 4 });
+    tspan.textContent = line;
+    textEl.appendChild(tspan);
+  });
+  // 打字機游標 — 字還沒打完時顯示一個閃爍 |
+  if (typeOpts && displayText.length < fullText.length && displayLines.length > 0) {
+    const lastLine = displayLines[displayLines.length - 1];
+    const cursorX = bx + padX + lastLine.length * charW;
+    const cursorY = by + padY + displayLines.length * lh - 4;
+    const blink = (Math.floor(typeOpts.now * 2) % 2 === 0);
+    if (blink) {
+      const cursor = svgEl('tspan', { x: cursorX, y: cursorY, fill: '#1a202c', 'font-weight': 700 });
+      cursor.textContent = '|';
+      textEl.appendChild(cursor);
+    }
+  }
+  bubble.setAttribute('opacity', '1');
+}
+
+function hideBubble(actor) {
+  const b = document.getElementById(`bubble-${actor}`);
+  if (b) b.setAttribute('opacity', '0');
+}
+
+function hideAllBubbles() { ALL_ACTORS.forEach(hideBubble); }
+
+function showArrow(fromActor, toActor) {
+  const overlay = officeSvg.querySelector('#overlay');
+  if (!overlay) return;
+  const id = `arrow-${fromActor}`;
+  let arrow = document.getElementById(id);
+  if (!arrow) {
+    arrow = svgEl('g', { id });
+    arrow.appendChild(svgEl('text', { fill: '#dc2626', 'font-size': 18, 'font-weight': 900, 'text-anchor': 'middle' }));
+    overlay.appendChild(arrow);
+  }
+  const fw = document.querySelector(`.character-wrap[data-actor="${fromActor}"]`);
+  const tw = document.querySelector(`.character-wrap[data-actor="${toActor}"]`);
+  if (!fw || !tw) return;
+  const fm = fw.getAttribute('transform').match(/translate\(([\d.-]+),\s*([\d.-]+)\)/);
+  const tm = tw.getAttribute('transform').match(/translate\(([\d.-]+),\s*([\d.-]+)\)/);
+  if (!fm || !tm) return;
+  const fx = parseFloat(fm[1]) + 32;
+  const tx = parseFloat(tm[1]) + 32;
+  const my = parseFloat(fm[2]) + 8;
+  const mx = (fx + tx) / 2;
+  const txt = arrow.querySelector('text');
+  txt.setAttribute('x', mx);
+  txt.setAttribute('y', my);
+  txt.textContent = tx > fx ? '⇨' : '⇦';
+  arrow.setAttribute('opacity', '1');
+}
+
+function hideArrow(actor) {
+  const a = document.getElementById(`arrow-${actor}`);
+  if (a) a.setAttribute('opacity', '0');
+}
+
+function hideAllArrows() { ALL_ACTORS.forEach(hideArrow); }
+
+function applyEventState(actor, ev, t) {
+  const typeOpts = { now: t, eventT: ev.t, eventDur: ev.dur };
+  if (ev.type === 'speak') {
+    setActorState(actor, 'speaking', ev.recovered ? 'recovered' : '');
+    showBubble(actor, ev.text, false, typeOpts);
+  } else if (ev.type === 'speak-big') {
+    setActorState(actor, 'speaking');
+    showBubble(actor, ev.text, true, typeOpts);
+  } else if (ev.type === 'walk') {
+    setActorState(actor, 'walking');
+    const p = Math.max(0, Math.min(1, (t - ev.t) / ev.dur));
+    const k = easeInOut(p);
+    const x = ev.fromX + (ev.tx - ev.fromX) * k;
+    const y = ev.fromY + (ev.ty - ev.fromY) * k;
+    setActorPosition(actor, x, y);
+    hideBubble(actor);
+  } else if (ev.type === 'read') {
+    setActorState(actor, 'reading');
+    hideBubble(actor);
+  } else if (ev.type === 'point') {
+    setActorState(actor, 'pointing');
+    showBubble(actor, ev.text, false, typeOpts);
+    if (ev.toActor) showArrow(actor, ev.toActor);
+  } else if (ev.type === 'listen') {
+    setActorState(actor, 'listening');
+    hideBubble(actor);
+  } else if (ev.type === 'fail') {
+    setActorState(actor, 'fail');
+    showBubble(actor, ev.text || '[CLI 失敗]', false, typeOpts);
+  }
+}
+
+function applyIdleState(actor) {
+  setActorState(actor, 'idle');
+  hideBubble(actor);
+  hideArrow(actor);
+}
+
+function updateScene(t) {
+  for (const actor of ALL_ACTORS) {
+    const events = eventsByActor[actor] || [];
+    const active = events.find(e => t >= e.t && t < e.t + e.dur);
+    if (active) applyEventState(actor, active, t);
+    else applyIdleState(actor);
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Watch tab — UI 更新 + 控制
+// ═══════════════════════════════════════════════════════════════════════
+
+let lastFrameTime = performance.now();
+
+function tick(now) {
+  const dt = (now - lastFrameTime) / 1000;
+  lastFrameTime = now;
+  if (state.playing && state.activeTab === 'watch') {
+    state.playheadTime += dt * state.speed;
+    if (state.playheadTime >= TOTAL_DURATION) {
+      // SSE 還連著就停在末尾，等更多 events 進來把 TOTAL_DURATION 變大
+      const sseActive = state.sse && state.sse.readyState === 1;
+      state.playheadTime = TOTAL_DURATION;
+      if (!sseActive) {
+        state.playing = false;
+        document.getElementById('btn-play').textContent = '▶ Play';
+      }
+    }
+  }
+  if (state.activeTab === 'watch' && EVENTS.length > 0) {
+    updateScene(state.playheadTime);
+    updateWatchUI(state.playheadTime);
+  }
+  requestAnimationFrame(tick);
+}
+
+function updateWatchUI(t) {
+  document.getElementById('time-display').textContent = `${t.toFixed(1)}s / ${TOTAL_DURATION.toFixed(1)}s`;
+  const round = ROUNDS.find(r => t >= r.start && t < r.end);
+  document.getElementById('round-label').textContent = round
+    ? round.name
+    : t >= TOTAL_DURATION ? '完成' : '準備中';
+  document.querySelectorAll('.round-segment').forEach(seg => {
+    const s = parseFloat(seg.dataset.start), e = parseFloat(seg.dataset.end);
+    seg.classList.toggle('active', t >= s && t < e);
+  });
+  for (const c of CHARACTERS) {
+    const row = document.querySelector(`.roster-row[data-actor="${c.id}"]`);
+    if (!row) continue;
+    const evs = eventsByActor[c.id] || [];
+    const active = evs.find(e => t >= e.t && t < e.t + e.dur && e.type !== 'walk' && e.type !== 'listen');
+    row.classList.toggle('active', !!active);
+  }
+}
+
+function togglePlay() {
+  if (state.playheadTime >= TOTAL_DURATION) state.playheadTime = 0;
+  state.playing = !state.playing;
+  document.getElementById('btn-play').textContent = state.playing ? '⏸ Pause' : '▶ Play';
+}
+
+document.getElementById('btn-play').addEventListener('click', togglePlay);
+document.getElementById('btn-restart').addEventListener('click', () => {
+  state.playheadTime = 0;
+  hideAllBubbles();
+  hideAllArrows();
+  for (const a of state.timeline.actors) {
+    setActorPosition(a.id, a.spawn.x, a.spawn.y);
+  }
+});
+document.getElementById('speed').addEventListener('change', e => {
+  state.speed = parseFloat(e.target.value);
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 載入 timeline.json
+// ═══════════════════════════════════════════════════════════════════════
+
+document.getElementById('btn-load-timeline').addEventListener('click', () => {
+  document.getElementById('timeline-file').click();
+});
+document.getElementById('timeline-file').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    // 判斷是 Layer 2 (有 events/rounds/actors) 還是 Layer 1 (council 直接產的)
+    if (parsed.version === '1.1' && Array.isArray(parsed.events) && !parsed.rounds) {
+      // Layer 1 — 提示使用 council-chamber-*.html
+      toast('這是 Layer 1 timeline，請改用 council-chamber-*.html');
+    } else if (parsed.duration && parsed.rounds && parsed.actors) {
+      loadTimeline(parsed);
+      toast('已載入 timeline');
+    } else {
+      throw new Error('無效 timeline 格式');
+    }
+  } catch (err) {
+    toast('載入失敗：' + err.message);
+  }
+  e.target.value = '';
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Layer 1 → Layer 2 翻譯（M3.E）— 把 council.py SSE 推來的 Layer 1
+// events 即時翻譯成動畫引擎可吃的 Layer 2 timeline
+// ═══════════════════════════════════════════════════════════════════════
+
+// 跟 council.py 的 ADVISOR_SPAWN / CHAIRMAN_SPAWN / VERDICT_RING 對齊
+const L2_ADVISOR_SPAWN = {
+  'contrarian':       { x:  96, y: 352 },
+  'first-principles': { x: 192, y: 352 },
+  'expansionist':     { x: 320, y: 352 },
+  'outsider':         { x: 448, y: 352 },
+  'executor':         { x: 576, y: 352 },
+};
+const L2_CHAIRMAN_SPAWN = { x: 352, y: 192 };
+const L2_VERDICT_RING = [
+  { x: 200, y: 232 }, { x: 264, y: 232 }, { x: 384, y: 248 },
+  { x: 448, y: 232 }, { x: 512, y: 232 },
+];
+const L2_PEER_TARGET     = [1, 2, 3, 4, 0];
+const L2_REBUTTAL_TARGET = [2, 3, 4, 0, 1];
+
+const L2_ANIM = {
+  intro: 4.0, r1: 5.5, moderate: 4.0,
+  r2: 6.5, r3: 6.5, r4: 10.5,
+};
+
+function buildLayer2FromCollectedEvents(layer1Events) {
+  const advisorIds = ['contrarian', 'first-principles', 'expansionist', 'outsider', 'executor'];
+
+  let sessionStart = null;
+  const byRoundActor = {};
+  const moderates = {};
+  let verdictEvent = null;
+  const phases = new Set();   // 已收到的 phase markers
+
+  for (const e of layer1Events) {
+    if (e.type === 'session-start') { sessionStart = e; phases.add('session-start'); }
+    else if (e.type === 'advisor-call-complete') byRoundActor[`${e.round}-${e.actor}`] = e;
+    else if (e.type === 'chairman-moderate') { moderates[e.phase] = e; phases.add(`moderate-${e.phase}`); }
+    else if (e.type === 'verdict-complete') { verdictEvent = e; phases.add('verdict-complete'); }
+    else if (e.type === 'round-start') phases.add(`round-start-${e.round}`);
+    else if (e.type === 'round-end') phases.add(`round-end-${e.round}`);
+    else if (e.type === 'session-end') phases.add('session-end');
+  }
+
+  const advisorsMeta = sessionStart ? sessionStart.advisors : [];
+  const actors = advisorsMeta.map(a => ({
+    id: a.id, type: 'advisor', name: a.name, spawn: L2_ADVISOR_SPAWN[a.id]
+  }));
+  actors.push({ id: 'chairman', type: 'chairman', name: 'Chairman', spawn: L2_CHAIRMAN_SPAWN });
+
+  const events = [];
+  let t = 0;
+
+  const trim = (text, n) => {
+    if (!text) return '';
+    return text.length > n ? text.slice(0, n) + '...' : text;
+  };
+
+  // 動態 speak dur：跟文字長度走
+  // 14 字/秒打字 + 2 秒讀完緩衝，最少 5 秒
+  const computeSpeakDur = (text) => {
+    if (!text) return 4;
+    const TYPE_SPEED = 14, TYPE_RATIO = 0.85, READ_BUFFER = 2.0;
+    return Math.max(5, text.length / TYPE_SPEED / TYPE_RATIO + READ_BUFFER);
+  };
+
+  const pushModerate = phase => {
+    if (!moderates[phase]) return;
+    const text = moderates[phase].text;
+    const speakDur = Math.max(3, computeSpeakDur(text) * 0.7); // moderate 短一點
+    events.push({ actor: 'chairman', t,                  dur: 1.0,     type: 'walk',  params: { tx: 352, ty: 280 }});
+    events.push({ actor: 'chairman', t: t + 1.0,         dur: speakDur, type: 'speak', params: { text }});
+    events.push({ actor: 'chairman', t: t + 1.0 + speakDur, dur: 1.0,     type: 'walk',  params: { tx: 352, ty: 192 }});
+    t += 1.0 + speakDur + 1.0 + 0.5;
+  };
+
+  // ── Intro ───
+  if (phases.has('moderate-intro')) {
+    const introText = moderates.intro.text;
+    const introDur = computeSpeakDur(introText);
+    events.push({ actor: 'chairman', t: 0.5, dur: introDur, type: 'speak-big',
+                  params: { text: introText }});
+    t = 0.5 + introDur + 1;
+  }
+
+  // ── R1 sequential ─── 5 個 advisor 依序講完（不再並行）
+  let r1Start = t, r1End = t;
+  if (phases.has('round-start-1')) {
+    r1Start = t;
+    for (const aid of advisorIds) {
+      const ev = byRoundActor[`1-${aid}`];
+      if (!ev) continue;
+      if (ev.status === 'failed') {
+        events.push({ actor: aid, t: t + 0.3, dur: 4, type: 'fail',
+                      params: { text: '[CLI 失敗]' }});
+        t += 5;
+      } else {
+        const speakText = trim(ev.text, 200);
+        const speakDur = computeSpeakDur(speakText);
+        events.push({ actor: aid, t: t + 0.3, dur: speakDur, type: 'speak',
+                      params: { text: speakText, recovered: ev.status === 'recovered' }});
+        t += 0.3 + speakDur + 0.7;
+      }
+    }
+    if (phases.has('round-end-1')) t += 1;
+    r1End = t;
+  }
+
+  if (phases.has('moderate-r1-to-r2')) pushModerate('r1-to-r2');
+
+  // ── R2 (peer review) — 5 人並行圍 chairman 桌讀 ───
+  let r2Start = t, r2End = t;
+  if (phases.has('round-start-2')) {
+    r2Start = t;
+    for (let i = 0; i < advisorIds.length; i++) {
+      const aid = advisorIds[i];
+      const ev = byRoundActor[`2-${aid}`];
+      if (!ev || ev.status === 'failed') continue;
+      const target = L2_VERDICT_RING[i];
+      const os = L2_ADVISOR_SPAWN[aid];
+      events.push({ actor: aid, t,            dur: 1.5, type: 'walk', params: { tx: target.x, ty: target.y }});
+      events.push({ actor: aid, t: t + 1.5,   dur: 3.0, type: 'read', params: {}});
+      events.push({ actor: aid, t: t + 4.5,   dur: 1.5, type: 'walk', params: { tx: os.x, ty: os.y }});
+    }
+    if (phases.has('round-end-2')) t += 6.5;
+    r2End = t;
+  }
+
+  if (phases.has('moderate-r2-to-r3')) pushModerate('r2-to-r3');
+
+  // ── R3 sequential ─── 一次一個 advisor 走過去指 + 罵
+  let r3Start = t, r3End = t;
+  if (phases.has('round-start-3')) {
+    r3Start = t;
+    for (let i = 0; i < advisorIds.length; i++) {
+      const aid = advisorIds[i];
+      const ev = byRoundActor[`3-${aid}`];
+      if (!ev || ev.status === 'failed') continue;
+      const targetAid = advisorIds[L2_REBUTTAL_TARGET[i]];
+      const ts = L2_ADVISOR_SPAWN[targetAid];
+      const os = L2_ADVISOR_SPAWN[aid];
+      const side = ts.x > os.x ? -1 : 1;
+      const pointText = trim(ev.text, 150);
+      const speakDur = computeSpeakDur(pointText);
+      events.push({ actor: aid, t,                      dur: 1.5, type: 'walk',
+                    params: { tx: ts.x + side * 56, ty: ts.y }});
+      events.push({ actor: aid, t: t + 1.5,             dur: speakDur, type: 'point',
+                    params: { toActor: targetAid, text: pointText }});
+      events.push({ actor: aid, t: t + 1.5 + speakDur,  dur: 1.5, type: 'walk',
+                    params: { tx: os.x, ty: os.y }});
+      t += 1.5 + speakDur + 1.5 + 0.5;
+    }
+    if (phases.has('round-end-3')) t += 1;
+    r3End = t;
+  }
+
+  if (phases.has('moderate-r3-to-r4')) pushModerate('r3-to-r4');
+
+  // ── R4 walk + verdict ───
+  let r4Start = t;
+  if (phases.has('round-start-4')) {
+    r4Start = t;
+    for (let i = 0; i < advisorIds.length; i++) {
+      events.push({ actor: advisorIds[i], t, dur: 2.0, type: 'walk',
+                    params: { tx: L2_VERDICT_RING[i].x, ty: L2_VERDICT_RING[i].y }});
+    }
+    if (phases.has('verdict-complete')) {
+      const verdictText = trim(verdictEvent.text, 350);
+      const verdictDur = computeSpeakDur(verdictText) + 2; // verdict 多 2 秒讓人讀完
+      events.push({ actor: 'chairman', t: t + 2.5, dur: verdictDur, type: 'speak-big',
+                    params: { text: verdictText }});
+      for (const aid of advisorIds) {
+        events.push({ actor: aid, t: t + 2.5, dur: verdictDur, type: 'listen', params: {}});
+      }
+      t += 2.5 + verdictDur + 1;
+    } else {
+      t += 2.5; // 走到位置等 verdict
+    }
+  }
+
+  return {
+    version: 1,
+    meta: sessionStart ? {
+      session_id: sessionStart.session_id,
+      question: sessionStart.question,
+      language: sessionStart.language,
+      source: 'SSE Live',
+    } : {},
+    duration: Math.round(t * 10) / 10,
+    rounds: [
+      { id: 'r1', name: 'R1 · Advisors',    start: r1Start, end: r1End, color: '#4f46e5' },
+      { id: 'r2', name: 'R2 · Peer Review', start: r2Start, end: r2End, color: '#0891b2' },
+      { id: 'r3', name: 'R3 · Rebuttal',    start: r3Start, end: r3End, color: '#dc2626' },
+      { id: 'r4', name: 'R4 · Verdict',     start: r4Start, end: t,     color: '#d4a017' },
+    ],
+    actors,
+    events,
+  };
+}
+
+// Refresh timeline 不 reset playhead
+function refreshTimelineKeepPlayhead(layer2) {
+  state.timeline = layer2;
+  ROUNDS = layer2.rounds || [];
+  TOTAL_DURATION = layer2.duration || 0;
+  ALL_ACTORS = layer2.actors.map(a => a.id);
+  EVENTS = (layer2.events || []).map(e => ({
+    actor: e.actor, t: e.t, dur: e.dur, type: e.type, ...(e.params || {})
+  }));
+  preprocessTimeline(EVENTS);
+  eventsByActor = {};
+  for (const e of EVENTS) (eventsByActor[e.actor] ||= []).push(e);
+
+  const track = document.getElementById('round-track');
+  track.innerHTML = '';
+  for (const r of ROUNDS) {
+    const seg = document.createElement('div');
+    seg.className = 'round-segment';
+    seg.style.flex = `${r.end - r.start}`;
+    seg.style.background = r.color;
+    seg.dataset.start = r.start;
+    seg.dataset.end = r.end;
+    seg.title = r.name;
+    track.appendChild(seg);
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 議題輸入 + SSE Client (M3.B + M3.E)
+// ═══════════════════════════════════════════════════════════════════════
+
+const statusEl = document.getElementById('connection-status');
+const collectedLayer1 = [];
+const SSE_BASE = 'http://localhost:7878';
+
+function setConnectionStatus(label, cls = '') {
+  statusEl.textContent = label;
+  statusEl.className = cls;
+}
+
+document.getElementById('btn-send').addEventListener('click', async () => {
+  const q = document.getElementById('question-input').value.trim();
+  if (!q) { toast('請輸入議題'); return; }
+  try {
+    setConnectionStatus('🟡 連線中...', 'connecting');
+    // SSE 應該已經在 onload 時連上了。若沒有則 retry 一次。
+    if (!state.sse || state.sse.readyState !== 1) connectSSE();
+    const resp = await fetch(`${SSE_BASE}/api/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    setConnectionStatus('🟢 議題已送出，等待 Council...', 'connected');
+  } catch (e) {
+    setConnectionStatus('🔴 無 SSE server', 'error');
+    toast(`請先啟動 council --chamber-only 才能傳送議題`);
+  }
+});
+
+function connectSSE() {
+  if (state.sse) { try { state.sse.close(); } catch (e) {} }
+  try {
+    state.sse = new EventSource(`${SSE_BASE}/events`);
+    state.sse.onopen = () => {
+      setConnectionStatus('🟢 已連 SSE,等待議題...', 'connected');
+    };
+    state.sse.onmessage = handleSseEvent;
+    state.sse.onerror = () => {
+      // file:// 開啟、或 server 沒跑時都會走到這
+      if (state.sse) {
+        // readyState: 0=connecting, 1=open, 2=closed
+        if (state.sse.readyState === 2) {
+          setConnectionStatus('⚪ idle (無 server)', '');
+          state.sse = null;
+        }
+      }
+    };
+  } catch (e) {
+    setConnectionStatus('⚪ idle (無 server)', '');
+    state.sse = null;
+  }
+}
+
+// 頁面 onload 時主動嘗試連 SSE — 這樣 `council --chamber "問題"` CLI-first 模式
+// 也能在瀏覽器即時看戲（不需要使用者再按一次 Send）
+function autoConnectOnLoad() {
+  // 只在 http(s):// 開啟時嘗試連 — file:// 開啟跳過（純看 mock）
+  if (location.protocol === 'file:') {
+    setConnectionStatus('⚪ idle (file://)', '');
+    return;
+  }
+  setConnectionStatus('🟡 嘗試連 SSE...', 'connecting');
+  connectSSE();
+}
+autoConnectOnLoad();
+
+function handleSseEvent(msg) {
+  let evt;
+  try { evt = JSON.parse(msg.data); } catch (e) { return; }
+
+  // session-start: 重設動畫狀態
+  if (evt.type === 'session-start') {
+    collectedLayer1.length = 0;
+    collectedLayer1.push(evt);
+    state.playheadTime = 0;
+    state.playing = true;
+    document.getElementById('btn-play').textContent = '⏸ Pause';
+    // 切回 Watch tab
+    if (state.activeTab !== 'watch') switchTab('watch');
+    // 重設角色位置
+    for (const a of state.timeline.actors) {
+      setActorPosition(a.id, a.spawn.x, a.spawn.y);
+    }
+    hideAllBubbles();
+    hideAllArrows();
+    setConnectionStatus(`🟢 ${evt.question?.slice(0, 30) || 'session'}...`, 'connected');
+    return;
+  }
+
+  collectedLayer1.push(evt);
+
+  // 把累積的 Layer 1 → Layer 2，refresh 動畫
+  const layer2 = buildLayer2FromCollectedEvents(collectedLayer1);
+  refreshTimelineKeepPlayhead(layer2);
+
+  if (evt.type === 'session-end') {
+    setConnectionStatus('✅ 完成', 'connected');
+    // 等動畫播完
+    setTimeout(() => {
+      if (state.playheadTime >= TOTAL_DURATION) {
+        state.playing = false;
+        document.getElementById('btn-play').textContent = '▶ Play';
+      }
+    }, 1000);
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Roster
+// ═══════════════════════════════════════════════════════════════════════
+
+const ROSTER_COLORS = {
+  contrarian: '#94a3b8',
+  'first-principles': '#cbd5e0',
+  expansionist: '#c53030',
+  outsider: '#ecc94b',
+  executor: '#dd6b20',
+  chairman: '#d4a017',
+};
+
+const rosterEl = document.getElementById('roster');
+for (const c of CHARACTERS) {
+  const row = document.createElement('div');
+  row.className = 'roster-row';
+  row.dataset.actor = c.id;
+  row.innerHTML = `
+    <span class="roster-dot" style="background:${ROSTER_COLORS[c.id]}"></span>
+    <div>
+      <div class="roster-name">${c.name}</div>
+      <div class="roster-tag">${c.tagline}</div>
+    </div>
+  `;
+  rosterEl.appendChild(row);
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Toast
+// ═══════════════════════════════════════════════════════════════════════
+
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 鍵盤快捷鍵
+// ═══════════════════════════════════════════════════════════════════════
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (state.activeTab === 'watch') {
+    if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+    return;
+  }
+  // edit
+  if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey) {
+    e.preventDefault(); undo();
+  } else if ((e.metaKey || e.ctrlKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+    e.preventDefault(); redo();
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedId) {
+    e.preventDefault();
+    document.getElementById('btn-delete').click();
+  } else if (e.key === 'd' && state.selectedId) {
+    e.preventDefault();
+    document.getElementById('btn-duplicate').click();
+  } else if (e.key === 'r' && state.selectedId) {
+    e.preventDefault();
+    rotateSelected(90);
+  } else if (e.key === 'Escape') {
+    selectFurniture(null);
+  }
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 初始化
+// ═══════════════════════════════════════════════════════════════════════
+
+loadTimeline(TIMELINE_DEFAULT);
+updateUndoRedoButtons();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

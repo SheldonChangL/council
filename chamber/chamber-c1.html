@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>Council Office — C1 角色對照</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang TC', sans-serif;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 32px 24px 80px;
+    line-height: 1.5;
+  }
+  header { text-align: center; max-width: 900px; margin: 0 auto 32px; }
+  header h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 8px; }
+  header p { color: #94a3b8; font-size: 14px; }
+  .checkpoint-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    background: #1e40af;
+    color: #dbeafe;
+    padding: 3px 10px;
+    border-radius: 100px;
+    margin-bottom: 12px;
+  }
+  main {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 16px;
+  }
+  .panel {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 20px 16px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transition: transform 0.15s, border-color 0.15s;
+  }
+  .panel:hover { transform: translateY(-2px); border-color: #475569; }
+  .panel.chairman { background: linear-gradient(180deg, #1e293b 0%, #2d2516 100%); border-color: #d69e2e; }
+  .svg-wrap {
+    background:
+      linear-gradient(45deg, #0f172a 25%, transparent 25%),
+      linear-gradient(-45deg, #0f172a 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #0f172a 75%),
+      linear-gradient(-45deg, transparent 75%, #0f172a 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    background-color: #1e293b;
+    border-radius: 8px;
+    padding: 8px;
+    margin-bottom: 14px;
+    image-rendering: pixelated;
+  }
+  .svg-wrap svg { display: block; }
+  .panel h3 { font-size: 14px; font-weight: 700; margin-bottom: 4px; color: #f1f5f9; }
+  .panel.chairman h3 { color: #fbd38d; }
+  .panel p { font-size: 12px; color: #94a3b8; line-height: 1.4; }
+  footer { text-align: center; margin-top: 40px; font-size: 12px; color: #64748b; }
+  footer code { background: #1e293b; padding: 1px 6px; border-radius: 4px; font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="checkpoint-tag">M1 · Checkpoint 1</div>
+  <h1>Council Office — 角色對照表</h1>
+  <p>6 位顧問的視覺辨識度驗證 · 純 SVG 程式生成 · 零圖檔零版權風險</p>
+</header>
+
+<main id="lineup"></main>
+
+<footer>
+  下一階段 C2：把這些角色放進可俯視的辦公室場景 · <code>chamber-c2.html</code>
+</footer>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// Pixel SVG primitives
+// ─── viewBox 是 64×96 SVG units，每個 "logical pixel" = 2 units
+// ─── 也就是 32×48 的 pixel grid
+// ═══════════════════════════════════════════════════════════════════════
+
+const NS = 'http://www.w3.org/2000/svg';
+const PX = 2;
+
+function svgEl(tag, attrs = {}, children = []) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v !== null && v !== undefined) el.setAttribute(k, v);
+  }
+  for (const c of children) el.appendChild(c);
+  return el;
+}
+
+/** Draw one logical pixel block at (x,y) with width w / height h. */
+function block(parent, x, y, w, h, fill, stroke = null) {
+  const attrs = {
+    x: x * PX, y: y * PX,
+    width: w * PX, height: h * PX,
+    fill: fill || 'none',
+    'shape-rendering': 'crispEdges',
+  };
+  if (stroke) {
+    attrs.stroke = stroke;
+    attrs['stroke-width'] = 1;
+  }
+  parent.appendChild(svgEl('rect', attrs));
+}
+
+function group(parent, id = null) {
+  const g = svgEl('g', id ? { id } : {});
+  parent.appendChild(g);
+  return g;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// PALETTES — 每個角色的色票
+// ═══════════════════════════════════════════════════════════════════════
+
+const PALETTES = {
+  contrarian: {
+    skin:        '#f4d4b8',
+    skinDark:    '#d4a988',
+    hair:        '#1a1410',
+    hairLight:   '#2c2417',
+    eyeWhite:    '#f7fafc',
+    iris:        '#1a202c',
+    mouthLine:   '#5a3220',
+    coat:        '#4a5568',
+    coatDark:    '#2d3748',
+    coatLight:   '#64748b',
+    pants:       '#1e293b',
+    shoes:       '#0f1419',
+    monocleRing: '#d4af37',
+    monocleGlass:'#7c2d12',
+  },
+  firstPrinciples: {
+    skin:        '#e8c4a0',
+    skinDark:    '#c89880',
+    hair:        '#6b6358',
+    hairLight:   '#94918a',
+    eyeWhite:    '#f7fafc',
+    iris:        '#1a202c',
+    mouthLine:   '#5a3220',
+    beard:       '#c4c0b8',
+    beardDark:   '#94918a',
+    robe:        '#f7fafc',
+    robeDark:    '#cbd5e0',
+    robeShadow:  '#e2e8f0',
+    pants:       '#a0aec0',
+    shoes:       '#2d3748',
+    glasses:     '#1a202c',
+    bookCover:   '#7c2d12',
+    bookPages:   '#fef3c7',
+  },
+  expansionist: {
+    skin:        '#f4d4b8',
+    skinDark:    '#d4a988',
+    hair:        '#d97706',
+    hairLight:   '#ed8936',
+    eyeWhite:    '#f7fafc',
+    iris:        '#1a202c',
+    star:        '#fbd38d',
+    mouthLine:   '#5a3220',
+    cape:        '#c53030',
+    capeDark:    '#9b2c2c',
+    capeLight:   '#e53e3e',
+    shirt:       '#f7fafc',
+    pants:       '#2c5282',
+    pantsDark:   '#2a4365',
+    belt:        '#d4a017',
+    shoes:       '#744210',
+    telescope:   '#4a5568',
+    telescopeDark:'#2d3748',
+  },
+  outsider: {
+    skin:        '#fbd9b8',
+    skinDark:    '#d4a988',
+    hair:        '#92400e',
+    hairLight:   '#b45309',
+    eyeWhite:    '#f7fafc',
+    iris:        '#1a202c',
+    mouthLine:   '#5a3220',
+    shirt:       '#ecc94b',
+    shirtDark:   '#d69e2e',
+    pants:       '#2b6cb0',
+    pantsDark:   '#2c5282',
+    shoes:       '#1a202c',
+    question:    '#dd6b20',
+    questionLight:'#f6ad55',
+  },
+  executor: {
+    skin:        '#f4d4b8',
+    skinDark:    '#d4a988',
+    hair:        '#1a202c',
+    eyeWhite:    '#f7fafc',
+    iris:        '#1a202c',
+    mouthLine:   '#5a3220',
+    helmet:      '#fbb040',
+    helmetDark:  '#d69e2e',
+    helmetStrap: '#744210',
+    vest:        '#dd6b20',
+    vestDark:    '#c05621',
+    stripe:      '#f6e05e',
+    pants:       '#744210',
+    pantsDark:   '#52301a',
+    shoes:       '#1a202c',
+    toolbox:     '#c53030',
+    toolboxDark: '#7c2d12',
+    toolboxHandle:'#1a202c',
+  },
+  chairman: {
+    skin:        '#f5d4a8',  // 暖黃膚
+    skinDark:    '#d4a878',
+    hair:        '#0f0a08',  // 深黑髮
+    hairLight:   '#2c2417',  // 頭頂反光
+    eyeWhite:    '#f7fafc',
+    iris:        '#1a202c',
+    mouthLine:   '#5a3220',
+    suit:        '#94a3b8',  // 淺灰西裝
+    suitDark:    '#64748b',  // 西裝陰影
+    suitLight:   '#cbd5e0',  // 西裝高光
+    shirt:       '#1a202c',  // 黑襯衫
+    shirtShadow: '#0f172a',
+    tie:         '#cbd5e0',  // 銀領帶
+    tieStripe:   '#94a3b8',  // 領帶條紋
+    tieClip:     '#d4a017',  // 金領帶夾
+    watch:       '#1a202c',  // 黑錶
+    watchMetal:  '#cbd5e0',  // 錶帶金屬反光
+    pants:       '#475569',  // 西裝褲
+    shoes:       '#0f0f0f',
+  },
+};
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 共用 building blocks
+// ─── 統一座標：32 寬 × 48 高
+// ─── 頭部約在 y=2~14、軀幹 y=14~30、腿 y=30~44、腳 y=44~46
+// ═══════════════════════════════════════════════════════════════════════
+
+function drawLegsBasic(parent, p, leftColor, rightColor, shoeColor) {
+  // 左腿 x=11..14
+  block(parent, 11, 30, 4, 12, leftColor);
+  // 右腿 x=17..20
+  block(parent, 17, 30, 4, 12, rightColor || leftColor);
+  // 鞋
+  block(parent, 10, 42, 5, 2, shoeColor);
+  block(parent, 17, 42, 5, 2, shoeColor);
+}
+
+function drawHeadBasic(parent, p) {
+  // 臉
+  block(parent, 11, 4, 10, 10, p.skin);
+  // 下巴陰影
+  block(parent, 11, 13, 10, 1, p.skinDark);
+  // 耳朵
+  block(parent, 10, 8, 1, 3, p.skin);
+  block(parent, 21, 8, 1, 3, p.skin);
+  block(parent, 10, 10, 1, 1, p.skinDark);
+  block(parent, 21, 10, 1, 1, p.skinDark);
+  // 脖子
+  block(parent, 13, 14, 6, 2, p.skinDark);
+  block(parent, 14, 14, 4, 1, p.skin);
+}
+
+function drawEyes(parent, p, opts = {}) {
+  const { mood = 'neutral' } = opts;
+  // 左眼
+  block(parent, 13, 9, 2, 1, p.iris);
+  // 右眼
+  block(parent, 17, 9, 2, 1, p.iris);
+  if (mood === 'frown') {
+    // 眉毛皺起
+    block(parent, 13, 7, 2, 1, p.hair || p.iris);
+    block(parent, 17, 7, 2, 1, p.hair || p.iris);
+  } else if (mood === 'confused') {
+    // 一高一低的眉毛
+    block(parent, 13, 7, 2, 1, p.hair || p.iris);
+    block(parent, 17, 8, 2, 1, p.hair || p.iris);
+  } else if (mood === 'excited') {
+    // 眼睛內加星星
+    block(parent, 13, 9, 2, 1, p.iris);
+    block(parent, 17, 9, 2, 1, p.iris);
+    block(parent, 13, 9, 1, 1, p.star || '#fff');
+    block(parent, 18, 9, 1, 1, p.star || '#fff');
+  } else if (mood === 'focused') {
+    // 細眯眼
+    block(parent, 13, 9, 2, 1, p.iris);
+    block(parent, 17, 9, 2, 1, p.iris);
+    block(parent, 13, 8, 3, 1, p.hair || p.iris);
+    block(parent, 17, 8, 3, 1, p.hair || p.iris);
+  }
+}
+
+function drawMouth(parent, p, type = 'neutral') {
+  if (type === 'frown') {
+    block(parent, 14, 12, 4, 1, p.mouthLine);
+    block(parent, 13, 11, 1, 1, p.mouthLine);
+    block(parent, 18, 11, 1, 1, p.mouthLine);
+  } else if (type === 'smile') {
+    block(parent, 14, 12, 4, 1, p.mouthLine);
+    block(parent, 13, 11, 1, 1, p.mouthLine);
+    block(parent, 18, 11, 1, 1, p.mouthLine);
+    // smile flip - upturned corners
+    block(parent, 13, 12, 1, 1, p.mouthLine);
+    block(parent, 18, 12, 1, 1, p.mouthLine);
+  } else if (type === 'crooked') {
+    block(parent, 13, 12, 3, 1, p.mouthLine);
+    block(parent, 16, 11, 2, 1, p.mouthLine);
+  } else if (type === 'flat') {
+    block(parent, 14, 12, 4, 1, p.mouthLine);
+  } else {
+    block(parent, 15, 12, 2, 1, p.mouthLine);
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 1. THE CONTRARIAN — 灰風衣 + monocle + 抱胸
+// ═══════════════════════════════════════════════════════════════════════
+
+function buildContrarian() {
+  const root = svgEl('g', { id: 'contrarian' });
+  const p = PALETTES.contrarian;
+
+  // ── 腿 + 鞋 ──
+  drawLegsBasic(root, p, p.pants, p.pants, p.shoes);
+
+  // ── 軀幹（風衣）──
+  block(root, 7, 15, 18, 16, p.coat);
+  // 風衣陰影
+  block(root, 7, 28, 18, 3, p.coatDark);
+  // 風衣領
+  block(root, 11, 15, 10, 2, p.coatDark);
+  block(root, 12, 15, 8, 1, p.coatLight);
+  // 風衣下擺（向外展開）
+  block(root, 6, 29, 2, 4, p.coat);
+  block(root, 24, 29, 2, 4, p.coat);
+
+  // ── 抱胸的手臂 ──
+  // 左手抱在前
+  block(root, 8, 20, 7, 4, p.coatDark);
+  block(root, 8, 20, 1, 4, p.coat);
+  // 右手抱在前（疊上）
+  block(root, 15, 22, 9, 4, p.coatDark);
+  block(root, 22, 22, 2, 4, p.skin);  // 手掌露出
+
+  // ── 頭 ──
+  drawHeadBasic(root, p);
+
+  // ── 短髮（梳邊分）──
+  block(root, 10, 3, 12, 1, p.hair);
+  block(root, 9, 4, 14, 2, p.hair);
+  block(root, 12, 5, 9, 1, p.hairLight);
+  // 鬢角
+  block(root, 9, 6, 1, 2, p.hair);
+  block(root, 22, 6, 1, 2, p.hair);
+
+  // ── 眼睛 + 皺眉 ──
+  block(root, 13, 7, 2, 1, p.hair);   // 左眉
+  block(root, 17, 7, 2, 1, p.hair);   // 右眉（皺起）
+  drawEyes(root, p, { mood: 'neutral' });
+
+  // ── Monocle（右眼）──
+  // 金色圓框（用四個 rect 圍成）
+  block(root, 16, 8, 4, 1, p.monocleRing);  // 頂
+  block(root, 16, 11, 4, 1, p.monocleRing); // 底
+  block(root, 16, 9, 1, 2, p.monocleRing);  // 左
+  block(root, 19, 9, 1, 2, p.monocleRing);  // 右
+  // 鏡片反光
+  block(root, 17, 9, 2, 2, p.monocleGlass);
+  block(root, 17, 9, 1, 1, p.eyeWhite);
+  // 細鍊
+  block(root, 20, 11, 1, 3, p.monocleRing);
+
+  // ── 嘴（向下）──
+  drawMouth(root, p, 'frown');
+
+  return root;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 2. FIRST PRINCIPLES THINKER — 白袍 + 鬍子 + 攤書
+// ═══════════════════════════════════════════════════════════════════════
+
+function buildFirstPrinciples() {
+  const root = svgEl('g', { id: 'first-principles' });
+  const p = PALETTES.firstPrinciples;
+
+  // ── 腿 + 鞋 ──
+  drawLegsBasic(root, p, p.pants, p.pants, p.shoes);
+
+  // ── 白袍 ──
+  block(root, 7, 15, 18, 17, p.robe);
+  block(root, 7, 30, 18, 2, p.robeDark);
+  // 袍領 V 字
+  block(root, 13, 15, 6, 2, p.robeShadow);
+  block(root, 14, 17, 4, 1, p.robeShadow);
+  // 腰帶
+  block(root, 7, 22, 18, 1, p.robeShadow);
+
+  // ── 左手（拿書） ──
+  block(root, 5, 22, 4, 5, p.robe);
+  block(root, 5, 26, 4, 1, p.robeDark);
+  block(root, 4, 25, 1, 2, p.skin);  // 手掌
+
+  // ── 書（手前） ──
+  block(root, 5, 26, 8, 4, p.bookCover);
+  block(root, 6, 27, 6, 2, p.bookPages);
+  block(root, 8, 26, 1, 4, p.bookCover);  // 書脊
+
+  // ── 右手（自然下垂）──
+  block(root, 23, 22, 3, 6, p.robe);
+  block(root, 23, 27, 3, 1, p.skinDark);
+  block(root, 24, 28, 2, 1, p.skin);
+
+  // ── 頭 ──
+  drawHeadBasic(root, p);
+
+  // ── 半禿 + 兩側白髮 ──
+  block(root, 12, 3, 8, 1, p.skinDark);  // 禿頂略暗
+  // 兩側白髮
+  block(root, 9, 4, 2, 6, p.hairLight);
+  block(root, 21, 4, 2, 6, p.hairLight);
+  block(root, 8, 6, 1, 3, p.hair);
+  block(root, 23, 6, 1, 3, p.hair);
+
+  // ── 圓形眼鏡 ──
+  // 左眼鏡框
+  block(root, 12, 8, 3, 1, p.glasses);
+  block(root, 12, 11, 3, 1, p.glasses);
+  block(root, 12, 9, 1, 2, p.glasses);
+  block(root, 14, 9, 1, 2, p.glasses);
+  // 右眼鏡框
+  block(root, 17, 8, 3, 1, p.glasses);
+  block(root, 17, 11, 3, 1, p.glasses);
+  block(root, 17, 9, 1, 2, p.glasses);
+  block(root, 19, 9, 1, 2, p.glasses);
+  // 鼻樑連接
+  block(root, 15, 9, 2, 1, p.glasses);
+  // 鏡片
+  block(root, 13, 9, 1, 2, p.eyeWhite);
+  block(root, 18, 9, 1, 2, p.eyeWhite);
+
+  // ── 鬍子（從鼻下蔓延）──
+  block(root, 13, 12, 6, 1, p.beard);
+  block(root, 12, 13, 8, 2, p.beard);
+  block(root, 13, 14, 6, 1, p.beardDark);
+  // 鬍子下垂尖端
+  block(root, 14, 15, 4, 1, p.beard);
+  block(root, 15, 16, 2, 1, p.beardDark);
+
+  return root;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 3. THE EXPANSIONIST — 紅披風 + 望遠鏡 + 眼裡星星
+// ═══════════════════════════════════════════════════════════════════════
+
+function buildExpansionist() {
+  const root = svgEl('g', { id: 'expansionist' });
+  const p = PALETTES.expansionist;
+
+  // ── 腿 + 鞋 ──
+  drawLegsBasic(root, p, p.pants, p.pants, p.shoes);
+  block(root, 11, 30, 4, 1, p.pantsDark);
+  block(root, 17, 30, 4, 1, p.pantsDark);
+
+  // ── 披風（後）──
+  block(root, 5, 16, 22, 14, p.cape);
+  block(root, 5, 28, 22, 2, p.capeDark);
+  block(root, 5, 16, 1, 14, p.capeDark);  // 左暗邊
+  block(root, 26, 16, 1, 14, p.capeDark); // 右暗邊
+  // 披風往外展開
+  block(root, 4, 22, 1, 6, p.cape);
+  block(root, 27, 22, 1, 6, p.cape);
+  block(root, 3, 26, 1, 4, p.capeDark);
+  block(root, 28, 26, 1, 4, p.capeDark);
+
+  // ── 白襯衫（前）──
+  block(root, 10, 17, 12, 13, p.shirt);
+  // 腰帶
+  block(root, 10, 23, 12, 2, p.belt);
+  block(root, 15, 23, 2, 2, p.capeDark);  // 腰帶扣
+
+  // ── 披風領（金扣）──
+  block(root, 11, 15, 10, 2, p.cape);
+  block(root, 15, 16, 2, 1, p.belt);  // 金扣
+
+  // ── 左手（一手叉腰）──
+  block(root, 8, 20, 3, 5, p.shirt);
+  block(root, 8, 24, 3, 1, p.skinDark);
+  block(root, 8, 25, 2, 1, p.skin);
+
+  // ── 右手（伸出拿望遠鏡）──
+  block(root, 21, 20, 3, 5, p.shirt);
+  block(root, 23, 21, 2, 4, p.skin);
+  // 望遠鏡
+  block(root, 24, 19, 5, 3, p.telescope);
+  block(root, 24, 21, 5, 1, p.telescopeDark);
+  block(root, 28, 19, 1, 3, p.telescopeDark);
+  // 望遠鏡發光
+  block(root, 28, 20, 1, 1, p.shirt);
+
+  // ── 頭 ──
+  drawHeadBasic(root, p);
+
+  // ── 蓬鬆橘髮 ──
+  block(root, 10, 1, 12, 1, p.hair);
+  block(root, 9, 2, 14, 2, p.hair);
+  block(root, 8, 3, 16, 1, p.hair);
+  block(root, 9, 4, 14, 2, p.hairLight);
+  block(root, 11, 6, 10, 1, p.hairLight);
+  // 鬢角髮
+  block(root, 9, 5, 1, 3, p.hair);
+  block(root, 22, 5, 1, 3, p.hair);
+  // 翹起的瀏海
+  block(root, 14, 0, 2, 1, p.hair);
+  block(root, 18, 0, 2, 1, p.hair);
+
+  // ── 眼睛（含星星）──
+  block(root, 13, 9, 2, 2, p.iris);
+  block(root, 17, 9, 2, 2, p.iris);
+  // 星星反光
+  block(root, 13, 9, 1, 1, p.star);
+  block(root, 18, 9, 1, 1, p.star);
+  // 第二顆星星反光
+  block(root, 14, 10, 1, 1, p.shirt);
+  block(root, 17, 10, 1, 1, p.shirt);
+
+  // ── 嘴（開心）──
+  drawMouth(root, p, 'smile');
+
+  return root;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 4. THE OUTSIDER — 便服 + 困惑 + 頭上問號
+// ═══════════════════════════════════════════════════════════════════════
+
+function buildOutsider() {
+  const root = svgEl('g', { id: 'outsider' });
+  const p = PALETTES.outsider;
+
+  // ── 腿 + 鞋（牛仔褲）──
+  drawLegsBasic(root, p, p.pants, p.pants, p.shoes);
+  block(root, 11, 31, 4, 1, p.pantsDark);
+  block(root, 17, 31, 4, 1, p.pantsDark);
+  // 牛仔褲縫線
+  block(root, 14, 30, 1, 12, p.pantsDark);
+  block(root, 18, 30, 1, 12, p.pantsDark);
+
+  // ── 黃 T-shirt ──
+  block(root, 8, 15, 16, 15, p.shirt);
+  block(root, 8, 28, 16, 2, p.shirtDark);
+  // 領口
+  block(root, 13, 15, 6, 2, p.shirtDark);
+
+  // ── 雙手攤開（聳肩）──
+  // 左手
+  block(root, 5, 17, 3, 8, p.shirt);
+  block(root, 5, 24, 3, 2, p.skinDark);
+  block(root, 4, 25, 2, 1, p.skin);
+  block(root, 4, 26, 2, 1, p.skinDark);
+  // 右手
+  block(root, 24, 17, 3, 8, p.shirt);
+  block(root, 24, 24, 3, 2, p.skinDark);
+  block(root, 26, 25, 2, 1, p.skin);
+  block(root, 26, 26, 2, 1, p.skinDark);
+
+  // ── 頭 ──
+  drawHeadBasic(root, p);
+
+  // ── 亂髮 ──
+  block(root, 10, 3, 12, 1, p.hair);
+  block(root, 9, 4, 14, 2, p.hair);
+  block(root, 11, 5, 9, 1, p.hairLight);
+  // 翹起的亂髮
+  block(root, 11, 2, 2, 1, p.hair);
+  block(root, 15, 2, 1, 1, p.hair);
+  block(root, 19, 2, 2, 1, p.hair);
+  // 鬢角
+  block(root, 9, 6, 1, 3, p.hair);
+  block(root, 22, 6, 1, 3, p.hair);
+
+  // ── 困惑眼睛（一高一低眉毛）──
+  block(root, 13, 7, 2, 1, p.hair);  // 左眉低
+  block(root, 17, 6, 2, 1, p.hair);  // 右眉高
+  drawEyes(root, p, { mood: 'neutral' });
+
+  // ── 嘴（歪向一邊）──
+  drawMouth(root, p, 'crooked');
+
+  // ── 頭頂飄一個 ❓ ──
+  // 問號上方圓
+  block(root, 15, -2, 3, 1, p.question);
+  block(root, 14, -1, 1, 1, p.question);
+  block(root, 18, -1, 1, 1, p.question);
+  block(root, 17, 0, 1, 1, p.question);
+  block(root, 16, 1, 1, 1, p.question);
+  // 問號下面的點
+  block(root, 16, 3, 1, 1, p.question);
+  // 問號高光
+  block(root, 16, -2, 1, 1, p.questionLight);
+
+  return root;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 5. THE EXECUTOR — 工裝 + 安全帽 + 工具箱
+// ═══════════════════════════════════════════════════════════════════════
+
+function buildExecutor() {
+  const root = svgEl('g', { id: 'executor' });
+  const p = PALETTES.executor;
+
+  // ── 腿 + 鞋（工地靴）──
+  drawLegsBasic(root, p, p.pants, p.pants, p.shoes);
+  block(root, 11, 30, 4, 1, p.pantsDark);
+  block(root, 17, 30, 4, 1, p.pantsDark);
+  // 工地靴鞋頭加固
+  block(root, 10, 43, 5, 1, p.helmet);
+  block(root, 17, 43, 5, 1, p.helmet);
+
+  // ── 橘工裝 ──
+  block(root, 7, 15, 18, 16, p.vest);
+  block(root, 7, 29, 18, 2, p.vestDark);
+  // 反光帶
+  block(root, 7, 22, 18, 1, p.stripe);
+  block(root, 7, 25, 18, 1, p.stripe);
+  // 中央拉鍊
+  block(root, 15, 15, 2, 16, p.vestDark);
+  // 領口
+  block(root, 13, 15, 6, 2, p.vestDark);
+  block(root, 14, 15, 4, 1, p.skinDark);
+
+  // ── 左手（提工具箱）──
+  block(root, 5, 17, 3, 8, p.vest);
+  block(root, 5, 24, 3, 2, p.skinDark);
+  block(root, 4, 25, 2, 2, p.skin);
+
+  // 工具箱（紅色）
+  block(root, 1, 26, 7, 5, p.toolbox);
+  block(root, 1, 30, 7, 1, p.toolboxDark);
+  block(root, 1, 26, 7, 1, p.toolboxDark);
+  // 工具箱把手
+  block(root, 3, 25, 3, 1, p.toolboxHandle);
+  block(root, 3, 24, 1, 1, p.toolboxHandle);
+  block(root, 5, 24, 1, 1, p.toolboxHandle);
+  // 工具箱鎖扣
+  block(root, 4, 28, 1, 1, p.helmet);
+
+  // ── 右手（叉腰）──
+  block(root, 24, 17, 3, 7, p.vest);
+  block(root, 24, 22, 3, 2, p.skinDark);
+  block(root, 24, 24, 2, 1, p.skin);
+
+  // ── 頭 ──
+  drawHeadBasic(root, p);
+  // 安全帽下露出的黑髮
+  block(root, 10, 6, 12, 1, p.hair);
+
+  // ── 黃色安全帽 ──
+  block(root, 9, 1, 14, 2, p.helmet);
+  block(root, 8, 3, 16, 2, p.helmet);
+  // 安全帽帽簷（突出）
+  block(root, 8, 5, 16, 1, p.helmetDark);
+  block(root, 8, 6, 16, 1, p.helmetStrap);
+  // 帽頂條紋
+  block(root, 15, 1, 2, 4, p.helmetDark);
+  block(root, 11, 3, 2, 2, p.helmetDark);
+  block(root, 19, 3, 2, 2, p.helmetDark);
+
+  // ── 眼睛 + 專注 ──
+  drawEyes(root, p, { mood: 'focused' });
+
+  // ── 嘴（一字線、嚴肅）──
+  drawMouth(root, p, 'flat');
+
+  return root;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 6. CHAIRMAN — 法袍 + 法槌 + 法官假髮
+// ═══════════════════════════════════════════════════════════════════════
+
+function buildChairman() {
+  const root = svgEl('g', { id: 'chairman' });
+  const p = PALETTES.chairman;
+
+  // ── 腿 + 鞋（西裝褲 + 黑皮鞋）──
+  drawLegsBasic(root, p, p.pants, p.pants, p.shoes);
+  // 西裝褲折線
+  block(root, 12, 30, 1, 12, '#334155');
+  block(root, 19, 30, 1, 12, '#334155');
+
+  // ── 西裝外套（淺灰）──
+  block(root, 7, 15, 18, 17, p.suit);
+  // 西裝下擺陰影
+  block(root, 7, 29, 18, 3, p.suitDark);
+  // 西裝下擺微微展開
+  block(root, 6, 27, 1, 5, p.suit);
+  block(root, 25, 27, 1, 5, p.suit);
+  block(root, 6, 30, 1, 2, p.suitDark);
+  block(root, 25, 30, 1, 2, p.suitDark);
+
+  // ── 西裝翻領（V 字 + 兩側暗線）──
+  block(root, 10, 15, 12, 1, p.suitDark);
+  block(root, 11, 16, 10, 1, p.suitDark);
+  block(root, 12, 17, 8, 1, p.suitDark);
+  // 翻領 highlight
+  block(root, 11, 15, 2, 1, p.suitLight);
+  block(root, 19, 15, 2, 1, p.suitLight);
+  // 翻領兩側邊
+  block(root, 10, 16, 1, 8, p.suitDark);
+  block(root, 21, 16, 1, 8, p.suitDark);
+
+  // ── V 字內露出黑襯衫 ──
+  block(root, 13, 17, 6, 8, p.shirt);
+  // 襯衫陰影邊
+  block(root, 13, 17, 1, 8, p.shirtShadow);
+  block(root, 18, 17, 1, 8, p.shirtShadow);
+
+  // ── 銀色領帶（V 字內中央）──
+  block(root, 15, 17, 2, 9, p.tie);
+  // 領帶條紋
+  block(root, 15, 18, 1, 9, p.tieStripe);
+  // 領帶結
+  block(root, 14, 16, 4, 2, p.tie);
+  block(root, 14, 16, 4, 1, p.tieStripe);
+
+  // ── 金色領帶夾 ──
+  block(root, 14, 22, 4, 1, p.tieClip);
+
+  // ── 金色翻領胸針（左翻領）──
+  block(root, 12, 19, 1, 1, p.tieClip);
+
+  // ── 抱胸的手臂（左手在下） ──
+  // 左手前臂
+  block(root, 8, 21, 8, 5, p.suit);
+  block(root, 8, 25, 8, 1, p.suitDark);
+  // 左手手腕（露膚 + 黑錶）
+  block(root, 15, 23, 1, 3, p.skin);
+  // 黑錶（在左腕）
+  block(root, 14, 23, 2, 2, p.watch);
+  block(root, 14, 23, 2, 1, p.watchMetal);
+  block(root, 14, 24, 1, 1, p.suitLight); // 錶面反光
+
+  // ── 右手疊在上方（覆蓋左前臂）──
+  block(root, 13, 24, 11, 5, p.suit);
+  block(root, 13, 24, 11, 1, p.suitDark);
+  block(root, 13, 28, 11, 1, p.suitDark);
+  // 右手手掌
+  block(root, 22, 25, 2, 3, p.skin);
+  block(root, 22, 27, 2, 1, p.skinDark);
+
+  // ── 頭 ──
+  drawHeadBasic(root, p);
+
+  // ── 黑色俐落短髮（側分）──
+  // 髮頂
+  block(root, 10, 3, 12, 1, p.hair);
+  block(root, 9, 4, 14, 2, p.hair);
+  // 側分線（瀏海從右往左梳）
+  block(root, 11, 5, 8, 1, p.hairLight);
+  block(root, 12, 6, 5, 1, p.hair);
+  // 右邊側分露出一點額頭
+  block(root, 17, 5, 4, 1, p.hairLight);
+  block(root, 18, 5, 3, 1, p.hair);
+  // 鬢角（俐落短）
+  block(root, 9, 6, 1, 3, p.hair);
+  block(root, 22, 6, 1, 3, p.hair);
+  // 後腦髮
+  block(root, 9, 7, 1, 1, p.hair);
+  block(root, 22, 7, 1, 1, p.hair);
+
+  // ── 細長眼睛（亞洲特徵）──
+  block(root, 12, 9, 3, 1, p.iris);
+  block(root, 17, 9, 3, 1, p.iris);
+  // 眉毛（俐落直挺）
+  block(root, 12, 7, 3, 1, p.hair);
+  block(root, 17, 7, 3, 1, p.hair);
+  // 上眼皮細線
+  block(root, 12, 8, 3, 1, p.skinDark);
+  block(root, 17, 8, 3, 1, p.skinDark);
+
+  // ── 嘴（自信微笑）──
+  block(root, 14, 12, 4, 1, p.mouthLine);
+  block(root, 13, 12, 1, 1, p.mouthLine);  // 微笑左嘴角上揚
+  block(root, 18, 12, 1, 1, p.mouthLine);  // 微笑右嘴角上揚
+
+  // ── 下巴線條（俐落）──
+  block(root, 11, 13, 10, 1, p.skinDark);
+  block(root, 12, 14, 8, 1, p.skin);
+
+  return root;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 渲染 — 6 隻並排
+// ═══════════════════════════════════════════════════════════════════════
+
+const CHARACTERS = [
+  {
+    id: 'contrarian',
+    name: 'The Contrarian',
+    tagline: '專找漏洞、戳破假設',
+    build: buildContrarian,
+  },
+  {
+    id: 'first-principles',
+    name: 'First Principles Thinker',
+    tagline: '把問題拆到最底層',
+    build: buildFirstPrinciples,
+  },
+  {
+    id: 'expansionist',
+    name: 'The Expansionist',
+    tagline: '看見被低估的上行空間',
+    build: buildExpansionist,
+  },
+  {
+    id: 'outsider',
+    name: 'The Outsider',
+    tagline: '零脈絡、純看眼前',
+    build: buildOutsider,
+  },
+  {
+    id: 'executor',
+    name: 'The Executor',
+    tagline: '只問週一怎麼做',
+    build: buildExecutor,
+  },
+  {
+    id: 'chairman',
+    name: 'Chairman',
+    tagline: '合議庭主席、宣判',
+    build: buildChairman,
+    isChairman: true,
+  },
+];
+
+const lineup = document.getElementById('lineup');
+for (const c of CHARACTERS) {
+  const panel = document.createElement('div');
+  panel.className = 'panel' + (c.isChairman ? ' chairman' : '');
+
+  const wrap = document.createElement('div');
+  wrap.className = 'svg-wrap';
+  const svg = svgEl('svg', {
+    viewBox: '0 -4 64 100',
+    width: 128,
+    height: 200,
+    'shape-rendering': 'crispEdges',
+  });
+  svg.appendChild(c.build());
+  wrap.appendChild(svg);
+
+  const name = document.createElement('h3');
+  name.textContent = c.name;
+
+  const tag = document.createElement('p');
+  tag.textContent = c.tagline;
+
+  panel.appendChild(wrap);
+  panel.appendChild(name);
+  panel.appendChild(tag);
+  lineup.appendChild(panel);
+}
+</script>
+</body>
+</html>
