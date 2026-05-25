@@ -153,170 +153,66 @@ function drawMouth(parent, p, type = 'neutral') {
 
 
 // ═══════════════════════════════════════════════════════════════════════
-// 1. THE CONTRARIAN
+// PNG sprite characters — 4 個角色用 isometric pixel art sprite
+// ═══════════════════════════════════════════════════════════════════════
+
+const SPRITE_BASE = 'sprites/';
+const SPRITE_CONFIG = {
+  p0: { file: 'p0.png', w: 376, h: 584 },  // Chairman (左 1)
+  p1: { file: 'p1.png', w: 393, h: 573 },  // 黑髮眼鏡藍西裝
+  p2: { file: 'p2.png', w: 322, h: 554 },  // 長棕髮米色衣 (沙發)
+  p3: { file: 'p3.png', w: 414, h: 578 },  // 黑亂髮黑外套
+};
+
+/** sprite 角色：底中央對齊 (32, 96)（與 SVG 角色腳同位置）。
+ *  sprite 顯示 width=80, 高度按比例。SPRITE_BASE 在 inline mode 可被改為 dataURL。 */
+function buildSpriteCharacter(spriteKey, charId) {
+  const root = svgEl('g', { class: 'character', 'data-character': charId });
+  const cfg = SPRITE_CONFIG[spriteKey];
+  const dispW = 80;
+  const dispH = Math.round(dispW * cfg.h / cfg.w);
+  const xOff = 32 - dispW / 2;       // 居中於 character viewBox x=32
+  const yOff = 96 - dispH;           // 底邊對齊 viewBox y=96 (腳位置)
+  const src = (typeof SPRITE_DATA_URLS !== 'undefined' && SPRITE_DATA_URLS[spriteKey])
+    ? SPRITE_DATA_URLS[spriteKey]
+    : SPRITE_BASE + cfg.file;
+  root.appendChild(svgEl('image', {
+    href: src,
+    'xlink:href': src,
+    x: xOff,
+    y: yOff,
+    width: dispW,
+    height: dispH,
+    preserveAspectRatio: 'xMidYMax meet',
+  }));
+  return root;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// 1. THE CONTRARIAN — PNG sprite p1
 // ═══════════════════════════════════════════════════════════════════════
 
 function buildContrarian() {
-  const root = svgEl('g', { class: 'character', 'data-character': 'contrarian' });
-  const p = PALETTES.contrarian;
-
-  drawLegsBasic(root, p, p.pants, p.pants, p.shoes);
-
-  block(root, 7, 15, 18, 16, p.coat);
-  block(root, 7, 28, 18, 3, p.coatDark);
-  block(root, 11, 15, 10, 2, p.coatDark);
-  block(root, 12, 15, 8, 1, p.coatLight);
-  block(root, 6, 29, 2, 4, p.coat);
-  block(root, 24, 29, 2, 4, p.coat);
-
-  block(root, 8, 20, 7, 4, p.coatDark);
-  block(root, 8, 20, 1, 4, p.coat);
-  block(root, 15, 22, 9, 4, p.coatDark);
-  block(root, 22, 22, 2, 4, p.skin);
-
-  drawHeadBasic(root, p);
-
-  block(root, 10, 3, 12, 1, p.hair);
-  block(root, 9, 4, 14, 2, p.hair);
-  block(root, 12, 5, 9, 1, p.hairLight);
-  block(root, 9, 6, 1, 2, p.hair);
-  block(root, 22, 6, 1, 2, p.hair);
-
-  block(root, 13, 7, 2, 1, p.hair);
-  block(root, 17, 7, 2, 1, p.hair);
-  drawEyes(root, p);
-
-  block(root, 16, 8, 4, 1, p.monocleRing);
-  block(root, 16, 11, 4, 1, p.monocleRing);
-  block(root, 16, 9, 1, 2, p.monocleRing);
-  block(root, 19, 9, 1, 2, p.monocleRing);
-  block(root, 17, 9, 2, 2, p.monocleGlass);
-  block(root, 17, 9, 1, 1, p.eyeWhite);
-  block(root, 20, 11, 1, 3, p.monocleRing);
-
-  drawMouth(root, p, 'frown');
-  return root;
+  return buildSpriteCharacter('p1', 'contrarian');
 }
 
 
 // ═══════════════════════════════════════════════════════════════════════
-// 2. FIRST PRINCIPLES THINKER
+// 2. FIRST PRINCIPLES THINKER — PNG sprite p2
 // ═══════════════════════════════════════════════════════════════════════
 
 function buildFirstPrinciples() {
-  const root = svgEl('g', { class: 'character', 'data-character': 'first-principles' });
-  const p = PALETTES.firstPrinciples;
-
-  drawLegsBasic(root, p, p.pants, p.pants, p.shoes);
-
-  block(root, 7, 15, 18, 17, p.robe);
-  block(root, 7, 30, 18, 2, p.robeDark);
-  block(root, 13, 15, 6, 2, p.robeShadow);
-  block(root, 14, 17, 4, 1, p.robeShadow);
-  block(root, 7, 22, 18, 1, p.robeShadow);
-
-  block(root, 5, 22, 4, 5, p.robe);
-  block(root, 5, 26, 4, 1, p.robeDark);
-  block(root, 4, 25, 1, 2, p.skin);
-
-  block(root, 5, 26, 8, 4, p.bookCover);
-  block(root, 6, 27, 6, 2, p.bookPages);
-  block(root, 8, 26, 1, 4, p.bookCover);
-
-  block(root, 23, 22, 3, 6, p.robe);
-  block(root, 23, 27, 3, 1, p.skinDark);
-  block(root, 24, 28, 2, 1, p.skin);
-
-  drawHeadBasic(root, p);
-
-  block(root, 12, 3, 8, 1, p.skinDark);
-  block(root, 9, 4, 2, 6, p.hairLight);
-  block(root, 21, 4, 2, 6, p.hairLight);
-  block(root, 8, 6, 1, 3, p.hair);
-  block(root, 23, 6, 1, 3, p.hair);
-
-  block(root, 12, 8, 3, 1, p.glasses);
-  block(root, 12, 11, 3, 1, p.glasses);
-  block(root, 12, 9, 1, 2, p.glasses);
-  block(root, 14, 9, 1, 2, p.glasses);
-  block(root, 17, 8, 3, 1, p.glasses);
-  block(root, 17, 11, 3, 1, p.glasses);
-  block(root, 17, 9, 1, 2, p.glasses);
-  block(root, 19, 9, 1, 2, p.glasses);
-  block(root, 15, 9, 2, 1, p.glasses);
-  block(root, 13, 9, 1, 2, p.eyeWhite);
-  block(root, 18, 9, 1, 2, p.eyeWhite);
-
-  block(root, 13, 12, 6, 1, p.beard);
-  block(root, 12, 13, 8, 2, p.beard);
-  block(root, 13, 14, 6, 1, p.beardDark);
-  block(root, 14, 15, 4, 1, p.beard);
-  block(root, 15, 16, 2, 1, p.beardDark);
-
-  return root;
+  return buildSpriteCharacter('p2', 'first-principles');
 }
 
 
 // ═══════════════════════════════════════════════════════════════════════
-// 3. THE EXPANSIONIST
+// 3. THE EXPANSIONIST — PNG sprite p3
 // ═══════════════════════════════════════════════════════════════════════
 
 function buildExpansionist() {
-  const root = svgEl('g', { class: 'character', 'data-character': 'expansionist' });
-  const p = PALETTES.expansionist;
-
-  drawLegsBasic(root, p, p.pants, p.pants, p.shoes);
-  block(root, 11, 30, 4, 1, p.pantsDark);
-  block(root, 17, 30, 4, 1, p.pantsDark);
-
-  block(root, 5, 16, 22, 14, p.cape);
-  block(root, 5, 28, 22, 2, p.capeDark);
-  block(root, 5, 16, 1, 14, p.capeDark);
-  block(root, 26, 16, 1, 14, p.capeDark);
-  block(root, 4, 22, 1, 6, p.cape);
-  block(root, 27, 22, 1, 6, p.cape);
-  block(root, 3, 26, 1, 4, p.capeDark);
-  block(root, 28, 26, 1, 4, p.capeDark);
-
-  block(root, 10, 17, 12, 13, p.shirt);
-  block(root, 10, 23, 12, 2, p.belt);
-  block(root, 15, 23, 2, 2, p.capeDark);
-
-  block(root, 11, 15, 10, 2, p.cape);
-  block(root, 15, 16, 2, 1, p.belt);
-
-  block(root, 8, 20, 3, 5, p.shirt);
-  block(root, 8, 24, 3, 1, p.skinDark);
-  block(root, 8, 25, 2, 1, p.skin);
-
-  block(root, 21, 20, 3, 5, p.shirt);
-  block(root, 23, 21, 2, 4, p.skin);
-  block(root, 24, 19, 5, 3, p.telescope);
-  block(root, 24, 21, 5, 1, p.telescopeDark);
-  block(root, 28, 19, 1, 3, p.telescopeDark);
-  block(root, 28, 20, 1, 1, p.shirt);
-
-  drawHeadBasic(root, p);
-
-  block(root, 10, 1, 12, 1, p.hair);
-  block(root, 9, 2, 14, 2, p.hair);
-  block(root, 8, 3, 16, 1, p.hair);
-  block(root, 9, 4, 14, 2, p.hairLight);
-  block(root, 11, 6, 10, 1, p.hairLight);
-  block(root, 9, 5, 1, 3, p.hair);
-  block(root, 22, 5, 1, 3, p.hair);
-  block(root, 14, 0, 2, 1, p.hair);
-  block(root, 18, 0, 2, 1, p.hair);
-
-  block(root, 13, 9, 2, 2, p.iris);
-  block(root, 17, 9, 2, 2, p.iris);
-  block(root, 13, 9, 1, 1, p.star);
-  block(root, 18, 9, 1, 1, p.star);
-  block(root, 14, 10, 1, 1, p.shirt);
-  block(root, 17, 10, 1, 1, p.shirt);
-
-  drawMouth(root, p, 'smile');
-  return root;
+  return buildSpriteCharacter('p3', 'expansionist');
 }
 
 
@@ -432,85 +328,11 @@ function buildExecutor() {
 
 
 // ═══════════════════════════════════════════════════════════════════════
-// 6. CHAIRMAN (Boss)
+// 6. CHAIRMAN — PNG sprite p0
 // ═══════════════════════════════════════════════════════════════════════
 
 function buildChairman() {
-  const root = svgEl('g', { class: 'character', 'data-character': 'chairman' });
-  const p = PALETTES.chairman;
-
-  drawLegsBasic(root, p, p.pants, p.pants, p.shoes);
-  block(root, 12, 30, 1, 12, '#334155');
-  block(root, 19, 30, 1, 12, '#334155');
-
-  block(root, 7, 15, 18, 17, p.suit);
-  block(root, 7, 29, 18, 3, p.suitDark);
-  block(root, 6, 27, 1, 5, p.suit);
-  block(root, 25, 27, 1, 5, p.suit);
-  block(root, 6, 30, 1, 2, p.suitDark);
-  block(root, 25, 30, 1, 2, p.suitDark);
-
-  block(root, 10, 15, 12, 1, p.suitDark);
-  block(root, 11, 16, 10, 1, p.suitDark);
-  block(root, 12, 17, 8, 1, p.suitDark);
-  block(root, 11, 15, 2, 1, p.suitLight);
-  block(root, 19, 15, 2, 1, p.suitLight);
-  block(root, 10, 16, 1, 8, p.suitDark);
-  block(root, 21, 16, 1, 8, p.suitDark);
-
-  block(root, 13, 17, 6, 8, p.shirt);
-  block(root, 13, 17, 1, 8, p.shirtShadow);
-  block(root, 18, 17, 1, 8, p.shirtShadow);
-
-  block(root, 15, 17, 2, 9, p.tie);
-  block(root, 15, 18, 1, 9, p.tieStripe);
-  block(root, 14, 16, 4, 2, p.tie);
-  block(root, 14, 16, 4, 1, p.tieStripe);
-
-  block(root, 14, 22, 4, 1, p.tieClip);
-  block(root, 12, 19, 1, 1, p.tieClip);
-
-  block(root, 8, 21, 8, 5, p.suit);
-  block(root, 8, 25, 8, 1, p.suitDark);
-  block(root, 15, 23, 1, 3, p.skin);
-  block(root, 14, 23, 2, 2, p.watch);
-  block(root, 14, 23, 2, 1, p.watchMetal);
-  block(root, 14, 24, 1, 1, p.suitLight);
-
-  block(root, 13, 24, 11, 5, p.suit);
-  block(root, 13, 24, 11, 1, p.suitDark);
-  block(root, 13, 28, 11, 1, p.suitDark);
-  block(root, 22, 25, 2, 3, p.skin);
-  block(root, 22, 27, 2, 1, p.skinDark);
-
-  drawHeadBasic(root, p);
-
-  block(root, 10, 3, 12, 1, p.hair);
-  block(root, 9, 4, 14, 2, p.hair);
-  block(root, 11, 5, 8, 1, p.hairLight);
-  block(root, 12, 6, 5, 1, p.hair);
-  block(root, 17, 5, 4, 1, p.hairLight);
-  block(root, 18, 5, 3, 1, p.hair);
-  block(root, 9, 6, 1, 3, p.hair);
-  block(root, 22, 6, 1, 3, p.hair);
-  block(root, 9, 7, 1, 1, p.hair);
-  block(root, 22, 7, 1, 1, p.hair);
-
-  block(root, 12, 9, 3, 1, p.iris);
-  block(root, 17, 9, 3, 1, p.iris);
-  block(root, 12, 7, 3, 1, p.hair);
-  block(root, 17, 7, 3, 1, p.hair);
-  block(root, 12, 8, 3, 1, p.skinDark);
-  block(root, 17, 8, 3, 1, p.skinDark);
-
-  block(root, 14, 12, 4, 1, p.mouthLine);
-  block(root, 13, 12, 1, 1, p.mouthLine);
-  block(root, 18, 12, 1, 1, p.mouthLine);
-
-  block(root, 11, 13, 10, 1, p.skinDark);
-  block(root, 12, 14, 8, 1, p.skin);
-
-  return root;
+  return buildSpriteCharacter('p0', 'chairman');
 }
 
 

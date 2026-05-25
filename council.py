@@ -1063,12 +1063,22 @@ class ChamberServer:
                     self._serve_file("chamber-final.html", "text/html; charset=utf-8")
                 elif path == "/events":
                     self._serve_sse()
-                elif path.startswith("/") and (path.endswith(".js") or path.endswith(".css")):
+                elif path.startswith("/") and (
+                    path.endswith(".js") or path.endswith(".css") or path.endswith(".png")
+                ):
                     name = path[1:]
-                    if "/" in name or ".." in name:
+                    # 安全檢查：不允許 ".." / 絕對路徑；子目錄白名單限 sprites/
+                    if ".." in name or name.startswith("/"):
                         self.send_response(404); self.end_headers(); return
-                    mime = "application/javascript; charset=utf-8" if name.endswith(".js") else "text/css"
-                    self._serve_file(name, mime)
+                    if "/" in name and not name.startswith("sprites/"):
+                        self.send_response(404); self.end_headers(); return
+                    mime_map = {
+                        ".js":  "application/javascript; charset=utf-8",
+                        ".css": "text/css",
+                        ".png": "image/png",
+                    }
+                    ext = name[name.rfind("."):] if "." in name else ""
+                    self._serve_file(name, mime_map.get(ext, "application/octet-stream"))
                 else:
                     self.send_response(404); self.end_headers()
 
@@ -1336,10 +1346,13 @@ def build_chamber_timeline_layer2(recorder: TimelineRecorder) -> dict:
 
 
 def generate_chamber_report(layer2_timeline: dict, timestamp: str) -> str:
-    """讀 chamber-c3.html template、替換 script src 為 inline，產出 self-contained HTML。"""
+    """讀 chamber-c3.html template、替換 script src 為 inline，產出 self-contained HTML。
+    同時把 sprites/*.png base64 inline 進去，offline 開啟也能顯示 PNG 角色。"""
+    import base64
     chamber_dir = Path(__file__).parent / "chamber"
     template_path = chamber_dir / "chamber-c3.html"
     chars_path = chamber_dir / "characters.js"
+    sprites_dir = chamber_dir / "sprites"
 
     if not template_path.exists() or not chars_path.exists():
         return ""
@@ -1348,11 +1361,22 @@ def generate_chamber_report(layer2_timeline: dict, timestamp: str) -> str:
     characters_js = chars_path.read_text()
     timeline_json = json.dumps(layer2_timeline, ensure_ascii=False, indent=2)
 
+    # PNG sprites → base64 data URLs（讓 offline replay 也能顯示）
+    sprite_urls: dict[str, str] = {}
+    for key in ("p0", "p1", "p2", "p3"):
+        p = sprites_dir / f"{key}.png"
+        if p.exists():
+            b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+            sprite_urls[key] = f"data:image/png;base64,{b64}"
+
+    inline_sprites  = f"<script>\nconst SPRITE_DATA_URLS = {json.dumps(sprite_urls)};\n</script>"
     inline_chars    = f"<script>\n{characters_js}\n</script>"
     inline_timeline = f"<script>\nconst TIMELINE_DEFAULT = {timeline_json};\n</script>"
 
     html = template
-    html = html.replace('<script src="characters.js"></script>',       inline_chars)
+    # SPRITE_DATA_URLS 要在 characters.js 之前定義
+    html = html.replace('<script src="characters.js"></script>',
+                        inline_sprites + "\n" + inline_chars)
     html = html.replace('<script src="default-timeline.js"></script>', inline_timeline)
 
     html = html.replace('Council Office — C3 4-Round 動畫', f'Council Report — {timestamp}')

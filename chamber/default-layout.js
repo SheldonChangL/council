@@ -40,21 +40,12 @@ const LAYOUT_DEFAULT = {
     { id: 'plant-1', type: 'plant', x: 704, y: 224 },
     { id: 'plant-2', type: 'plant', x: 704, y: 384 },
 
-    // ── Chairman 區 ──
-    { id: 'chairman-desk-1',  type: 'chairman-desk',  x: 288, y: 128 },
-    { id: 'chairman-chair-1', type: 'chairman-chair', x: 352, y: 184 },
+    // ── Chairman / Contrarian / First Principles / Expansionist 用 PNG sprite（含自己的桌椅）──
+    // 因此這 4 個角色的 desk/chair 不在 layout 中
 
-    // ── 5 個 advisor 桌（指派給 5 位 advisor）──
-    { id: 'desk-1', type: 'desk', x:  80, y: 296, assignedTo: 'contrarian' },
-    { id: 'desk-2', type: 'desk', x: 176, y: 296, assignedTo: 'first-principles' },
-    { id: 'desk-3', type: 'desk', x: 304, y: 296, assignedTo: 'expansionist' },
+    // ── Outsider / Executor 用 SVG 角色，配 office desk + chair ──
     { id: 'desk-4', type: 'desk', x: 432, y: 296, assignedTo: 'outsider' },
     { id: 'desk-5', type: 'desk', x: 560, y: 296, assignedTo: 'executor' },
-
-    // ── 5 個 advisor 椅 ──
-    { id: 'chair-1', type: 'chair', x: 104, y: 336 },
-    { id: 'chair-2', type: 'chair', x: 200, y: 336 },
-    { id: 'chair-3', type: 'chair', x: 328, y: 336 },
     { id: 'chair-4', type: 'chair', x: 456, y: 336 },
     { id: 'chair-5', type: 'chair', x: 584, y: 336 },
 
